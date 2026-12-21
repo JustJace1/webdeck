@@ -1034,6 +1034,10 @@ function cameraBlock(n, cam) {
         <input type="number" id="cam-port-${n}" value="${esc(cam.port || '')}" placeholder="port" title="control port">
         <input type="number" id="cam-web-${n}" value="${esc(cam.web_port || '')}" placeholder="web 80" title="web API port">
       </div>
+      <div class="cam-row">
+        <input type="text" id="cam-shot-${n}" value="${esc(cam.snapshot_path || '')}"
+               placeholder="snapshot path (blank = auto)" title="e.g. /cgi-bin/snapshot.cgi?1">
+      </div>
       <div class="cam-out meta" id="cam-out-${n}"></div>
     </div>`;
 }
@@ -1064,6 +1068,7 @@ $('#ptz-settings').onclick = async () => {
         web_port: ($(`#cam-web-${n}`) || {}).value || '',
         user: ($(`#cam-user-${n}`) || {}).value || '',
         password: ($(`#cam-pass-${n}`) || {}).value || '',
+        snapshot_path: ($(`#cam-shot-${n}`) || {}).value || '',
       });
     }
     while (out.length && !out[out.length - 1].host.trim()) out.pop();

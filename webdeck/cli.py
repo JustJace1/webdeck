@@ -301,9 +301,63 @@ def build_parser():
     doc.add_argument("--host", default="127.0.0.1")
     doc.set_defaults(func=cmd_doctor)
 
+    snap = sub.add_parser("snapshot",
+                          help="find a camera's still-image URL (for preview tiles)")
+    snap.add_argument("host", help="camera IP or hostname")
+    snap.add_argument("--port", type=int, default=80)
+    snap.add_argument("--user", default="")
+    snap.add_argument("--password", default="")
+    snap.add_argument("--save", action="store_true",
+                      help="write the working path into every matching camera")
+    snap.add_argument("--config", default=None)
+    snap.set_defaults(func=cmd_snapshot)
+
     st = sub.add_parser("selftest", help="run the test suite")
     st.set_defaults(func=cmd_selftest)
     return p
+
+
+def cmd_snapshot(args):
+    """Probe a camera for a JPEG still and report which path answered."""
+    from . import ptz
+    from .runtime import Runtime
+    from .plugins import PluginManager
+
+    results = ptz.probe_snapshots(args.host, args.port,
+                                  user=args.user, password=args.password)
+    working = [r for r in results if r["ok"]]
+    for r in results:
+        if r["ok"]:
+            mark, detail = "✓", f"{r['type']} · {r['bytes']} bytes"
+        elif r.get("error"):
+            mark, detail = "·", r["error"]
+        else:
+            mark, detail = "·", f"{r['status']} {r['type']}"
+        print(f"  {mark} {r['path']:<45} {detail}")
+
+    if not working:
+        print("\nNo still image found. The camera may only offer a video stream "
+              "(RTSP/MJPEG) — check its web UI for a 'snapshot' or 'picture' path "
+              "and pass it with --path via the configurator's snapshot field.")
+        return 1
+
+    print(f"\nUse this path: {working[0]['path']}")
+    if args.save:
+        runtime = Runtime(args.config or os.path.expanduser("~/.webdeck/profiles.json"),
+                          PluginManager(lambda: 1, extra_dirs=[]))
+        cameras = runtime.ptz_cameras()
+        hit = 0
+        for index, camera in enumerate(cameras):
+            if str(camera.get("host") or "").strip() == args.host:
+                camera["snapshot_path"] = working[0]["path"]
+                cameras[index] = camera
+                hit += 1
+        if hit:
+            runtime.update_global_settings({"ptz": {"cameras": cameras}})
+            print(f"Saved into {hit} camera setting(s).")
+        else:
+            print("No camera in the config uses that address — set it in Settings ▸ PTZ.")
+    return 0
 
 
 def main(argv=None):

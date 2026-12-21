@@ -165,6 +165,16 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
   from the camera's own `/snapshot.jpg` (or a `snapshot.cgi` variant), so it works
   without OBS running.
 
+Not every camera serves `/snapshot.jpg`. Find its still URL with:
+
+```bash
+python3 -m webdeck snapshot 192.168.1.185            # add --user/--password if it 401s
+```
+
+It tries a dozen known paths and prints what each one answered; the first that
+returns a JPEG is the one to use. Put it in that camera's **snapshot path** field
+(or rerun with `--save` to write it into the config), and it stops probing.
+
 If a camera answers `401`, give that camera a **user** and **password** in the PTZ
 panel — they're used for every HTTP request to it (stills, auto tracking, exposure).
 Passwords are write-only: the settings API reports `has_password` and never echoes

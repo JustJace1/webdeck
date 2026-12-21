@@ -210,9 +210,9 @@ class Runtime:
     @staticmethod
     def _clean_camera(raw, inherit=None):
         cam = {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80,
-               "user": "", "password": ""}
+               "user": "", "password": "", "snapshot_path": ""}
         if isinstance(inherit, dict):
-            for field in ("host", "protocol", "user"):
+            for field in ("host", "protocol", "user", "snapshot_path"):
                 cam[field] = inherit.get(field) or cam[field]
             for field in ("port", "web_port"):
                 cam[field] = inherit.get(field, cam[field])
@@ -232,6 +232,8 @@ class Runtime:
                 pass
         if raw.get("user") not in (None, ""):
             cam["user"] = str(raw["user"]).strip()
+        if raw.get("snapshot_path") not in (None, ""):
+            cam["snapshot_path"] = str(raw["snapshot_path"]).strip()
         password = raw.get("password")
         if password == "__clear__":
             cam["password"] = ""

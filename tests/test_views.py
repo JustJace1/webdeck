@@ -107,6 +107,38 @@ class TestStills(Base):
             obs.source_screenshot("127.0.0.1", 4455, "", "")
 
 
+class TestSnapshotProbe(Base):
+    def test_probe_finds_the_working_path(self):
+        ptz.reset_snapshot_cache()
+        fake = FakeHTTPCamera(user="admin", password="secret")
+        self.addCleanup(fake.close)
+        results = ptz.probe_snapshots("127.0.0.1", fake.port, user="admin",
+                                      password="secret")
+        working = [r for r in results if r["ok"]]
+        self.assertTrue(working, results)
+        self.assertEqual(working[0]["path"], "/snapshot.jpg")
+        self.assertGreater(working[0]["bytes"], 0)
+        # and the paths that just return text are not mistaken for stills
+        self.assertTrue(any(not r["ok"] for r in results), results)
+
+    def test_probe_explains_a_locked_camera(self):
+        fake = FakeHTTPCamera(user="admin", password="secret")
+        self.addCleanup(fake.close)
+        results = ptz.probe_snapshots("127.0.0.1", fake.port)
+        self.assertFalse(any(r["ok"] for r in results))
+        self.assertTrue(all("login" in (r.get("error") or "") for r in results))
+
+    def test_configured_path_is_tried_alone(self):
+        ptz.reset_snapshot_cache()
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2,
+                            snapshot_path="/cgi-bin/snapshot.cgi")
+        self.assertTrue(camera.snapshot().startswith(JPEG))
+        self.assertEqual(len([p for p in fake.paths if "snapshot" in p]), 1,
+                         fake.paths)
+
+
 class TestViewTiles(Base):
     def setUp(self):
         super().setUp()

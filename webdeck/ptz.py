@@ -81,12 +81,15 @@ class Camera:
     """One camera endpoint. Cheap to build; sockets are per send."""
 
     def __init__(self, host="192.168.1.100", port=None, protocol="visa-ip",
-                 timeout=1.0, web_port=None, user="", password=""):
+                 timeout=1.0, web_port=None, user="", password="",
+                 snapshot_path=""):
         self.host = (host or "").strip()
         self.web_port = int(web_port) if web_port else None
         # some cameras protect their web API with HTTP basic auth
         self.user = str(user or "").strip()
         self.password = str(password or "")
+        # some cameras use a different path for stills; set it to skip probing
+        self.snapshot_path = str(snapshot_path or "").strip()
         self.protocol = (protocol or "visa-ip").strip().lower()
         if self.protocol not in ("visa-ip", "http"):
             self.protocol = "visa-ip"
@@ -349,11 +352,19 @@ class Camera:
         return timer
 
     # -- stills ----------------------------------------------------------
+    # tried in order; the one that answers is remembered per camera
     SNAPSHOT_PATHS = ("/snapshot.jpg",
                       "/snapshot.cgi",
                       "/cgi-bin/snapshot.cgi",
+                      "/cgi-bin/snapshot.cgi?1",
                       "/cgi-bin/snapshot.cgi?snapshot",
-                      "/tmpfs/auto.jpg")
+                      "/cgi-bin/snapshot.jpg",
+                      "/tmpfs/auto.jpg",
+                      "/cgi-bin/auto.jpg",
+                      "/cgi-bin/jpg/image.cgi",
+                      "/cgi-bin/mjpg/video.cgi",
+                      "/ISAPI/Streaming/channels/101/picture",
+                      "/image.jpg")
 
     def snapshot(self, timeout=None, path=None):
         """One JPEG frame from the camera's web server.
@@ -368,6 +379,7 @@ class Camera:
         base = f"http://{self.host}:{self.security_port()}"
         key = (self.host, self.security_port(), self.user)
         cached_path = _snapshot_path.get(key)
+        path = path or self.snapshot_path
         if path:
             tried = [path]
         elif cached_path:
@@ -437,6 +449,36 @@ def _safe(fn):
     return wrapper
 
 
+def probe_snapshots(host, port=80, user="", password="", timeout=2.5, paths=None):
+    """Try every known snapshot path and report what each one said.
+
+    Used by `python3 -m webdeck snapshot <ip>` — the quickest way to find out
+    which still URL a camera actually serves.
+    """
+    results = []
+    for path in (paths or Camera.SNAPSHOT_PATHS):
+        camera = Camera(host=host, port=port, protocol="http", timeout=timeout,
+                        user=user, password=password)
+        camera.snapshot_path = ""
+        url = f"http://{host}:{port}{path}"
+        try:
+            with camera._open(url) as resp:
+                data = resp.read()
+                ctype = resp.headers.get("Content-Type", "") or "?"
+                ok = data[:2] == b"\xff\xd8" or "image" in ctype
+                results.append({"path": path, "ok": ok, "status": resp.status,
+                                "type": ctype, "bytes": len(data)})
+        except urllib.error.HTTPError as exc:
+            results.append({"path": path, "ok": False, "status": exc.code,
+                            "type": "", "bytes": 0,
+                            "error": "wants a login" if exc.code in (401, 403)
+                                     else f"HTTP {exc.code}"})
+        except (urllib.error.URLError, OSError) as exc:
+            results.append({"path": path, "ok": False, "status": 0, "type": "",
+                            "bytes": 0, "error": str(exc)})
+    return results
+
+
 def reset_snapshot_cache(host=None, port=None):
     """Forget cached snapshot results — used when someone presses Test."""
     if host is None:
@@ -457,4 +499,5 @@ def camera_for(settings):
                   timeout=float(settings.get("timeout") or 1.0),
                   web_port=settings.get("web_port") or None,
                   user=settings.get("user") or "",
-                  password=settings.get("password") or "")
+                  password=settings.get("password") or "",
+                  snapshot_path=settings.get("snapshot_path") or "")
