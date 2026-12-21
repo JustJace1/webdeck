@@ -1020,6 +1020,13 @@ function cameraBlock(n, cam) {
         <button class="ghost small cam-test" data-cam="${n}">Test</button>
       </div>
       <div class="cam-row">
+        <input type="text" id="cam-user-${n}" value="${esc(cam.user || '')}"
+               placeholder="user (optional)" title="HTTP username">
+        <input type="password" id="cam-pass-${n}" value=""
+               placeholder="${cam.has_password ? 'password saved' : 'password (optional)'}"
+               title="HTTP password — leave blank to keep the saved one" autocomplete="new-password">
+      </div>
+      <div class="cam-row">
         <select id="cam-proto-${n}">
           <option value="visa-ip"${proto === 'visa-ip' ? ' selected' : ''}>VISCA over IP (UDP 52381)</option>
           <option value="http"${proto === 'http' ? ' selected' : ''}>PTZOptics HTTP CGI (port 80)</option>
@@ -1055,6 +1062,8 @@ $('#ptz-settings').onclick = async () => {
         protocol: ($(`#cam-proto-${n}`) || {}).value || 'visa-ip',
         port: ($(`#cam-port-${n}`) || {}).value || '',
         web_port: ($(`#cam-web-${n}`) || {}).value || '',
+        user: ($(`#cam-user-${n}`) || {}).value || '',
+        password: ($(`#cam-pass-${n}`) || {}).value || '',
       });
     }
     while (out.length && !out[out.length - 1].host.trim()) out.pop();
@@ -1076,13 +1085,19 @@ $('#ptz-settings').onclick = async () => {
       out.className = 'cam-out meta'; out.textContent = 'trying…';
       await api('/api/settings', { ptz: { cameras: collect() } });
       const res = await api('/api/settings/test', { service: 'ptz', camera: Number(n) });
+      const shot = res.snapshot || {};
       if (res.ok) {
         out.className = 'cam-out ok-text';
-        out.textContent = res.reply ? `answered: ${res.reply}`
+        const head = res.reply ? `answered: ${res.reply}`
           : `reachable (${res.body || 'no inquiry reply'})`;
+        out.textContent = shot.ok
+          ? `${head} · still ${Math.round((shot.bytes || 0) / 1024)} kB`
+          : `${head} · no still: ${shot.error || 'unknown'}`;
+        if (!shot.ok) out.className = 'cam-out bad-text';
       } else {
         out.className = 'cam-out bad-text';
-        out.textContent = res.error || 'no answer';
+        out.textContent = (res.error || 'no answer')
+          + (shot.error ? ` · ${shot.error}` : '');
       }
     };
   });

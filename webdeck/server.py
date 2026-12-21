@@ -505,7 +505,18 @@ class App:
                                 return self._json({
                                     "ok": False, "protocol": settings.get("protocol"),
                                     "error": "no address set for this camera"})
-                            return self._json(ptz_mod.camera_for(settings).probe())
+                            camera = ptz_mod.camera_for(settings)
+                            ptz_mod.reset_snapshot_cache(camera.host,
+                                                         camera.security_port())
+                            info = camera.probe()
+                            # preview tiles use the still, so check that too
+                            try:
+                                frame = camera.snapshot()
+                                info["snapshot"] = {"ok": True, "bytes": len(frame)}
+                            except Exception as exc:         # noqa: BLE001
+                                info["snapshot"] = {"ok": False,
+                                                    "error": str(exc)}
+                            return self._json(info)
                         from . import obs as obs_mod
                         cfg = rt.obs_settings()
                         try:

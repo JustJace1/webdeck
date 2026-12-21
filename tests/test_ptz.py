@@ -59,15 +59,27 @@ class FakeHTTPCamera:
     """HTTP server that records the CGI paths PTZOptics cameras receive."""
 
     def __init__(self, imageattr="bright=7\r\ncontrast=8\r\nsaturation=8",
-                 fail_ptzctrl=False):
+                 fail_ptzctrl=False, user="", password=""):
         self.paths = []
         self.imageattr = imageattr
         self.fail_ptzctrl = fail_ptzctrl
+        self.user = user
+        self.password = password
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 outer.paths.append(self.path)
+                if outer.user or outer.password:
+                    import base64 as _b64
+                    want = ("Basic " + _b64.b64encode(
+                        f"{outer.user}:{outer.password}".encode()).decode())
+                    if self.headers.get("Authorization") != want:
+                        self.send_response(401)
+                        self.send_header("WWW-Authenticate", 'Basic realm="cam"')
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                 if outer.fail_ptzctrl and "ptzctrl" in self.path:
                     self.send_response(404)
                     self.send_header("Content-Length", "0")

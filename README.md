@@ -162,7 +162,13 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
   (`GetSourceScreenshot`), so it shows exactly what OBS shows, including PTZ
   cameras added as video-capture sources.
 - **PTZ camera** — one of the cameras from the PTZ panel; the frame comes straight
-  from the camera's own `/snapshot.jpg`, so it works without OBS running.
+  from the camera's own `/snapshot.jpg` (or a `snapshot.cgi` variant), so it works
+  without OBS running.
+
+If a camera answers `401`, give that camera a **user** and **password** in the PTZ
+panel — they're used for every HTTP request to it (stills, auto tracking, exposure).
+Passwords are write-only: the settings API reports `has_password` and never echoes
+the value back, and a blank password field keeps the saved one.
 
 `?chrome=0` drops the header, so the wall can live in an OBS dock beside the deck.
 It's stills polled on a timer, not video: no audio, no 30 fps, but nothing to

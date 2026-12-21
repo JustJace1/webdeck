@@ -208,8 +208,15 @@ class Runtime:
 
     # -- PTZ cameras -----------------------------------------------------
     @staticmethod
-    def _clean_camera(raw):
-        cam = {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80}
+    def _clean_camera(raw, inherit=None):
+        cam = {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80,
+               "user": "", "password": ""}
+        if isinstance(inherit, dict):
+            for field in ("host", "protocol", "user"):
+                cam[field] = inherit.get(field) or cam[field]
+            for field in ("port", "web_port"):
+                cam[field] = inherit.get(field, cam[field])
+            cam["password"] = inherit.get("password") or ""
         if not isinstance(raw, dict):
             return cam
         cam["host"] = str(raw.get("host") or "").strip()
@@ -223,6 +230,13 @@ class Runtime:
                 cam[field] = int(value)
             except (TypeError, ValueError):
                 pass
+        if raw.get("user") not in (None, ""):
+            cam["user"] = str(raw["user"]).strip()
+        password = raw.get("password")
+        if password == "__clear__":
+            cam["password"] = ""
+        elif password not in (None, ""):
+            cam["password"] = str(password)
         return cam
 
     def _normalise_ptz(self, settings):
@@ -433,8 +447,14 @@ class Runtime:
         password = obs.pop("password", "") or ""
         obs["has_password"] = bool(password)
         obs["password"] = ""
+        cameras = []
+        for cam in self.ptz_cameras():
+            safe = dict(cam)
+            has_password = bool(safe.pop("password", ""))
+            safe["has_password"] = has_password
+            cameras.append(safe)
         return {"obs": obs,
-                "ptz": {"cameras": [dict(c) for c in self.ptz_cameras()]},
+                "ptz": {"cameras": cameras},
                 "views": {"tiles": [dict(t) for t in self.view_tiles()]}}
 
     def update_global_settings(self, incoming):
@@ -455,8 +475,13 @@ class Runtime:
         if ptz_in is not None:
             from .ptz import MAX_CAMERAS
 
+            existing_cams = self.ptz_cameras()
             if isinstance(ptz_in.get("cameras"), list):
-                cameras = [self._clean_camera(c) for c in ptz_in["cameras"]]
+                # an empty password field means "keep the one you have"
+                cameras = [
+                    self._clean_camera(c, existing_cams[i] if i < len(existing_cams)
+                                       else None)
+                    for i, c in enumerate(ptz_in["cameras"])]
             else:
                 # single-camera payload: patch camera 1 in place
                 cameras = [dict(c) for c in self.ptz_cameras()]

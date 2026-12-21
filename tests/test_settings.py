@@ -258,6 +258,30 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertEqual([c["host"] for c in body["ptz"]["cameras"]],
                          ["192.168.1.61", "192.168.1.62", "192.168.1.63"])
 
+    def test_camera_password_is_write_only(self):
+        status, body = self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "10.0.0.7", "protocol": "http", "port": 80,
+             "user": "admin", "password": "hunter2"}]}})
+        self.assertEqual(status, 200, body)
+        cam = body["ptz"]["cameras"][0]
+        self.assertEqual(cam["user"], "admin")
+        self.assertTrue(cam["has_password"])
+        self.assertNotIn("password", cam)
+        self.assertNotIn("hunter2", str(body))
+
+        # blank password keeps the stored one
+        status, body = self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "10.0.0.7", "protocol": "http", "port": 80,
+             "user": "admin", "password": ""}]}})
+        self.assertTrue(body["ptz"]["cameras"][0]["has_password"])
+
+    def test_camera_password_can_be_cleared(self):
+        self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "10.0.0.8", "user": "a", "password": "b"}]}})
+        status, body = self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "10.0.0.8", "user": "a", "password": "__clear__"}]}})
+        self.assertFalse(body["ptz"]["cameras"][0]["has_password"])
+
     def test_ptz_camera_limit_is_five(self):
         cameras = [{"host": f"10.0.0.{i}"} for i in range(1, 8)]
         status, body = self.req("/api/settings", {"ptz": {"cameras": cameras}})

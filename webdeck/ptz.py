@@ -11,6 +11,7 @@ Everything is stdlib: a UDP socket and urllib.
 
 from __future__ import annotations
 
+import base64
 import re
 import socket
 import struct
@@ -80,9 +81,12 @@ class Camera:
     """One camera endpoint. Cheap to build; sockets are per send."""
 
     def __init__(self, host="192.168.1.100", port=None, protocol="visa-ip",
-                 timeout=1.0, web_port=None):
+                 timeout=1.0, web_port=None, user="", password=""):
         self.host = (host or "").strip()
         self.web_port = int(web_port) if web_port else None
+        # some cameras protect their web API with HTTP basic auth
+        self.user = str(user or "").strip()
+        self.password = str(password or "")
         self.protocol = (protocol or "visa-ip").strip().lower()
         if self.protocol not in ("visa-ip", "http"):
             self.protocol = "visa-ip"
@@ -91,6 +95,15 @@ class Camera:
         self.timeout = timeout
         self._seq = 0
         self.last_reply = None
+
+    def _open(self, url, timeout=None):
+        """urlopen with basic auth when the camera asks for it."""
+        request = urllib.request.Request(url)
+        if self.user or self.password:
+            token = base64.b64encode(
+                f"{self.user}:{self.password}".encode()).decode()
+            request.add_header("Authorization", "Basic " + token)
+        return urllib.request.urlopen(request, timeout=timeout or self.timeout)
 
     # -- VISCA over IP ---------------------------------------------------
     def _visca_frame(self, payload: bytes, kind: int = 0x00) -> bytes:
@@ -128,7 +141,7 @@ class Camera:
         url = (f"http://{self.host}:{self.port}/cgi-bin/ptzctrl.cgi?"
                + "&".join(parts))
         try:
-            with urllib.request.urlopen(url, timeout=self.timeout) as resp:
+            with self._open(url) as resp:
                 body = resp.read(2048)
                 self.last_reply = body
                 return body
@@ -141,7 +154,7 @@ class Camera:
             raise PTZError("no camera host configured")
         url = f"http://{self.host}:{self.security_port()}{base}?{query}"
         try:
-            with urllib.request.urlopen(url, timeout=self.timeout) as resp:
+            with self._open(url) as resp:
                 body = resp.read(4096)
                 self.last_reply = body
                 return body.decode("utf-8", "replace")
@@ -353,7 +366,7 @@ class Camera:
         if not self.host:
             raise PTZError("no camera host configured")
         base = f"http://{self.host}:{self.security_port()}"
-        key = (self.host, self.security_port())
+        key = (self.host, self.security_port(), self.user)
         cached_path = _snapshot_path.get(key)
         if path:
             tried = [path]
@@ -368,8 +381,7 @@ class Camera:
         for candidate in tried:
             url = base + candidate
             try:
-                with urllib.request.urlopen(
-                        url, timeout=min(timeout or self.timeout, 2.5)) as resp:
+                with self._open(url, timeout=min(timeout or self.timeout, 2.5)) as resp:
                     data = resp.read()
                     ctype = resp.headers.get("Content-Type", "")
                     if data[:2] == b"\xff\xd8" or "image" in ctype:
@@ -394,7 +406,7 @@ class Camera:
         if self.protocol == "http":
             url = f"http://{self.host}:{self.port}/cgi-bin/param.cgi?get_imageattr"
             try:
-                with urllib.request.urlopen(url, timeout=self.timeout) as resp:
+                with self._open(url) as resp:
                     info["ok"] = True
                     info["status"] = resp.status
                     info["body"] = resp.read(200).decode("utf-8", "replace").strip()
@@ -425,6 +437,17 @@ def _safe(fn):
     return wrapper
 
 
+def reset_snapshot_cache(host=None, port=None):
+    """Forget cached snapshot results — used when someone presses Test."""
+    if host is None:
+        _snapshot_path.clear()
+        _snapshot_fail.clear()
+        return
+    for cache in (_snapshot_path, _snapshot_fail):
+        for key in [k for k in list(cache) if k[0] == host and k[1] == port]:
+            cache.pop(key, None)
+
+
 def camera_for(settings):
     """Build a Camera from the global PTZ settings block."""
     settings = settings or {}
@@ -432,4 +455,6 @@ def camera_for(settings):
                   port=settings.get("port") or None,
                   protocol=settings.get("protocol") or "visa-ip",
                   timeout=float(settings.get("timeout") or 1.0),
-                  web_port=settings.get("web_port") or None)
+                  web_port=settings.get("web_port") or None,
+                  user=settings.get("user") or "",
+                  password=settings.get("password") or "")

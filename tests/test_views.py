@@ -31,6 +31,39 @@ class Base(unittest.TestCase):
                           PluginManager(lambda: 1, extra_dirs=[]))
 
 
+class TestAuth(Base):
+    def test_snapshot_with_credentials(self):
+        ptz.reset_snapshot_cache()
+        cam = FakeHTTPCamera(user="admin", password="secret")
+        self.addCleanup(cam.close)
+        # without the password the camera answers 401 and we say so
+        bare = ptz.Camera("127.0.0.1", cam.port, "http", timeout=2)
+        with self.assertRaises(ptz.PTZError) as caught:
+            bare.snapshot()
+        self.assertIn("401", str(caught.exception))
+        self.assertIn("login", str(caught.exception))
+
+        good = ptz.Camera("127.0.0.1", cam.port, "http", timeout=2,
+                          user="admin", password="secret")
+        self.assertTrue(good.snapshot().startswith(JPEG))
+
+    def test_credentials_come_from_the_camera_settings(self):
+        settings = {"host": "127.0.0.1", "port": 1, "protocol": "http",
+                    "user": "operator", "password": "hunter2"}
+        camera = ptz.camera_for(settings)
+        self.assertEqual(camera.user, "operator")
+        self.assertEqual(camera.password, "hunter2")
+
+    def test_view_frame_uses_the_camera_password(self):
+        cam = FakeHTTPCamera(user="admin", password="secret")
+        self.addCleanup(cam.close)
+        self.rt.update_global_settings({"ptz": {"cameras": [
+            {"host": "127.0.0.1", "port": cam.port, "protocol": "http",
+             "web_port": cam.port, "user": "admin", "password": "secret"}]},
+            "views": {"tiles": [{"label": "Cam", "kind": "ptz", "target": "1"}]}})
+        self.assertTrue(self.rt.view_frame(0).startswith(JPEG))
+
+
 class TestStills(Base):
     def test_ptz_snapshot_returns_jpeg(self):
         cam = FakeHTTPCamera()
@@ -66,7 +99,7 @@ class TestStills(Base):
         ptz._snapshot_path.clear()
         ptz._snapshot_fail.clear()
         self.assertTrue(client.snapshot().startswith(JPEG))
-        self.assertEqual(ptz._snapshot_path[("127.0.0.1", fake.port)],
+        self.assertEqual(ptz._snapshot_path[("127.0.0.1", fake.port, "")],
                          client.SNAPSHOT_PATHS[0])
 
     def test_obs_screenshot_needs_a_source(self):
