@@ -81,7 +81,8 @@ class Field:
 
 
 class Builtin:
-    def __init__(self, id, name, icon, fields, run, description="", keypad_only=True):
+    def __init__(self, id, name, icon, fields, run, description="",
+                 keypad_only=True, release=None):
         self.id = id
         self.name = name
         self.icon = icon
@@ -89,14 +90,29 @@ class Builtin:
         self._run = run
         self.description = description
         self.keypad_only = keypad_only
+        # optional keyUp handler, for actions that hold something down
+        self._release = release
+
+    @property
+    def holds(self):
+        return self._release is not None
 
     def defaults(self):
         return {f.name: f.default for f in self.fields}
 
-    def run(self, settings, runtime, key_index):
+    def _config(self, settings):
         cfg = self.defaults()
         cfg.update({k: v for k, v in (settings or {}).items() if v is not None})
-        return self._run(cfg, runtime, key_index) or {}
+        return cfg
+
+    def run(self, settings, runtime, key_index):
+        return self._run(self._config(settings), runtime, key_index) or {}
+
+    def release(self, settings, runtime, key_index):
+        """Called on keyUp; returns {} when the action isn't a hold action."""
+        if not self._release:
+            return {}
+        return self._release(self._config(settings), runtime, key_index) or {}
 
     def to_json(self):
         return {"kind": "builtin", "uuid": self.id, "id": self.id, "name": self.name,
@@ -569,15 +585,81 @@ def _run_ptz_home(cfg, runtime, key):
         return _ptz_error(exc)
 
 
+# Press-and-hold: the key starts the camera moving on keyDown and stops it on
+# keyUp. A key that never gets its keyUp (tab closed, deck reloaded, network
+# hiccup) must not leave a camera panning forever, so every hold arms a watchdog.
+HOLD_WATCHDOG_SECONDS = 20.0
+_held = {}                     # key id -> {"camera": Camera, "timer": Timer}
+
+
+def _release_held(key):
+    entry = _held.pop(key, None)
+    if not entry:
+        return None
+    timer = entry.get("timer")
+    if timer is not None:
+        timer.cancel()
+    return entry.get("camera")
+
+
+def _watchdog_stop(key, camera):
+    """Fire only if this hold is still the current one."""
+    entry = _held.get(key)
+    if not entry or entry.get("camera") is not camera:
+        return
+    _held.pop(key, None)
+    try:
+        camera.stop()
+    except Exception:                            # noqa: BLE001
+        pass
+
+
+def _start_hold(key, camera, start, stop, what):
+    old = _release_held(key)
+    if old is not None:
+        try:
+            stop(old)
+        except Exception:                        # noqa: BLE001
+            pass
+    start(camera)
+    timer = threading.Timer(HOLD_WATCHDOG_SECONDS, _watchdog_stop,
+                            args=(key, camera))
+    timer.daemon = True
+    _held[key] = {"camera": camera, "timer": timer}
+    timer.start()
+    return {"flash": "ok", "log": f"PTZ holding {what}"}
+
+
 def _run_ptz_move(cfg, runtime, key):
     try:
         direction = cfg.get("direction") or "left"
-        ptz_camera(runtime, _cam(cfg)).nudge(
-            direction,
-            pan_speed=int(cfg.get("pan_speed") or 8),
-            tilt_speed=int(cfg.get("tilt_speed") or 8),
-            duration_ms=int(cfg.get("duration") or 400))
-        return {"flash": "ok", "log": f"PTZ move {direction}"}
+        pan = int(cfg.get("pan_speed") or 8)
+        tilt = int(cfg.get("tilt_speed") or 8)
+        cam = ptz_camera(runtime, _cam(cfg))
+        if (cfg.get("mode") or "hold") == "nudge":
+            cam.nudge(direction, pan_speed=pan, tilt_speed=tilt,
+                      duration_ms=int(cfg.get("duration") or 400))
+            return {"flash": "ok",
+                    "log": f"PTZ move {direction} ({cfg.get('duration') or 400} ms)"}
+        return _start_hold(
+            key, cam,
+            start=lambda c: c.pan_tilt(direction, pan, tilt),
+            stop=lambda c: c.stop(),
+            what=direction)
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _release_ptz_move(cfg, runtime, key):
+    try:
+        if (cfg.get("mode") or "hold") == "nudge":
+            # the nudge's own timer decides when this one stops
+            return {"flash": None}
+        cam = _release_held(key)
+        if cam is None:
+            cam = ptz_camera(runtime, _cam(cfg))     # released in a new session
+        cam.stop()
+        return {"flash": None, "log": "PTZ stopped"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
 
@@ -585,11 +667,30 @@ def _run_ptz_move(cfg, runtime, key):
 def _run_ptz_zoom(cfg, runtime, key):
     try:
         direction = cfg.get("direction") or "in"
-        ptz_camera(runtime, _cam(cfg)).zoom_nudge(
-            direction,
-            speed=int(cfg.get("speed") or 4),
-            duration_ms=int(cfg.get("duration") or 400))
-        return {"flash": "ok", "log": f"PTZ zoom {direction}"}
+        speed = int(cfg.get("speed") or 4)
+        cam = ptz_camera(runtime, _cam(cfg))
+        if (cfg.get("mode") or "hold") == "nudge":
+            cam.zoom_nudge(direction, speed=speed,
+                           duration_ms=int(cfg.get("duration") or 400))
+            return {"flash": "ok", "log": f"PTZ zoom {direction}"}
+        return _start_hold(
+            key, cam,
+            start=lambda c: c.zoom(direction, speed),
+            stop=lambda c: c.zoom("stop"),
+            what=f"zoom {direction}")
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _release_ptz_zoom(cfg, runtime, key):
+    try:
+        if (cfg.get("mode") or "hold") == "nudge":
+            return {"flash": None}
+        cam = _release_held(key)
+        if cam is None:
+            cam = ptz_camera(runtime, _cam(cfg))
+        cam.zoom("stop")
+        return {"flash": None, "log": "PTZ zoom stopped"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
 
@@ -626,22 +727,32 @@ register(Builtin(
 register(Builtin(
     "ptz.move", "PTZ: Move", "🕹",
     [CAMERA_FIELD,
+     Field("mode", "Mode", type="select", default="hold",
+           options=["hold", "nudge"],
+           hint="hold: moves while you hold the key · nudge: fixed distance"),
      Field("direction", "Direction", type="select", default="left",
            options=["left", "right", "up", "down", "upleft", "upright",
                     "downleft", "downright"]),
      Field("pan_speed", "Pan speed (1–24)", type="number", default=8),
      Field("tilt_speed", "Tilt speed (1–20)", type="number", default=8),
-     Field("duration", "Move for (ms)", type="number", default=400)],
-    _run_ptz_move, description=PTZ_NOTE + "; moves then stops automatically"))
+     Field("duration", "Nudge duration (ms)", type="number", default=400,
+           hint="only used by the nudge mode")],
+    _run_ptz_move, release=_release_ptz_move,
+    description=PTZ_NOTE + "; hold to move, release to stop"))
 
 register(Builtin(
     "ptz.zoom", "PTZ: Zoom", "🔍",
     [CAMERA_FIELD,
+     Field("mode", "Mode", type="select", default="hold",
+           options=["hold", "nudge"],
+           hint="hold: zooms while you hold the key · nudge: fixed distance"),
      Field("direction", "Direction", type="select", default="in",
            options=["in", "out"]),
      Field("speed", "Zoom speed (0–7)", type="number", default=4),
-     Field("duration", "Zoom for (ms)", type="number", default=400)],
-    _run_ptz_zoom, description=PTZ_NOTE))
+     Field("duration", "Nudge duration (ms)", type="number", default=400,
+           hint="only used by the nudge mode")],
+    _run_ptz_zoom, release=_release_ptz_zoom,
+    description=PTZ_NOTE + "; hold to zoom, release to stop"))
 
 def _run_ptz_tracking(cfg, runtime, key):
     try:

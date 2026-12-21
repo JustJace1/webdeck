@@ -33,6 +33,7 @@ const $ = (s, r = document) => r.querySelector(s);
 let sock = null, state = null, wsPort = null, deckId = null, page = 0;
 let stack = [];                 // folder stack: [{id, name, keys}]
 let kiosk = false;
+const heldKeys = new Set();     // keys currently pressed — hold actions rely on this
 
 /* ---- URL flags ---------------------------------------------------------
    ?chrome=0 | ?kiosk=1 | ?fullscreen=1 | ?embed=1 | ?dock=1 | #kiosk
@@ -198,20 +199,28 @@ function keyEl(k, i) {
   const isFolder = k.kind === 'folder';
   const isBack = k.kind === 'builtin' && k.action === 'back';
   const navigates = isFolder || isBack;
-  let down = false;
+  // a state update rebuilds the grid; a key being held must stay lit
+  let down = heldKeys.has(k.id);
+  if (down) el.classList.add('down');
 
   // hardware feel: light up on touch-down, run on release
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button) return;                       // left button / touch only
     down = true;
     el.classList.add('down');
-    if (!navigates) send({ t: 'press', id: k.id, down: true });
+    if (!navigates) {
+      heldKeys.add(k.id);
+      send({ t: 'press', id: k.id, down: true });
+    }
   });
   const release = () => {
     if (!down) return;
     down = false;
     el.classList.remove('down');
-    if (!navigates) send({ t: 'press', id: k.id, down: false });
+    if (!navigates) {
+      heldKeys.delete(k.id);
+      send({ t: 'press', id: k.id, down: false });
+    }
   };
   el.addEventListener('pointerup', release);
   el.addEventListener('pointerleave', release);
@@ -238,6 +247,18 @@ window.addEventListener('keydown', (ev) => {
     leaveFolder();
   }
 });
+
+/* never leave a camera panning because the tab lost focus mid-hold */
+function releaseAllHeld() {
+  heldKeys.forEach((id) => send({ t: 'press', id, down: false }));
+  heldKeys.clear();
+  document.querySelectorAll('.key.down').forEach((el) => el.classList.remove('down'));
+}
+window.addEventListener('blur', releaseAllHeld);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseAllHeld();
+});
+window.addEventListener('pagehide', releaseAllHeld);
 
 let __rt = null;
 window.addEventListener('resize', () => {

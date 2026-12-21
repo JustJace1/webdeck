@@ -129,8 +129,8 @@ ids it found — send me that and the mapping gets adjusted.
 | **OBS: Toggle source** | show/hide a source in a scene |
 | **PTZ: Preset / Save preset** | recall or store a camera preset — no plugin needed |
 | **PTZ: Home** | send the camera home |
-| **PTZ: Move** | nudge pan/tilt (direction, speeds, duration) and stop automatically |
-| **PTZ: Zoom** | zoom in/out for a set duration |
+| **PTZ: Move** | pan/tilt — **hold the key to move, release to stop** (or switch Mode to *nudge* for a fixed distance) |
+| **PTZ: Zoom** | zoom in/out — hold to zoom, release to stop (or *nudge*) |
 | **PTZ: Focus** | auto / manual |
 | **PTZ: Auto tracking** | on / off / toggle — PTZOptics Move auto-tracking |
 | **PTZ: Exposure** | exposure compensation up / down / reset |
@@ -174,9 +174,14 @@ level, moves it, and writes it back (range 0–14, so the keys clamp at the ends
 instead of failing). Reset returns it to 7.
 
 **Test camera** in that panel sends a real inquiry (VISCA pan/tilt-position) or a
-`get_imageattr` request and reports what answered. Movement keys are
-move-then-stop: the camera moves for the configured duration and stops itself,
-so a key press never leaves the camera panning forever.
+`get_imageattr` request and reports what answered. Move and zoom keys are **press-and-hold** by default: the camera starts moving
+on key-down and stops on key-up, so you pan by feel instead of guessing
+durations. Switch the key's *Mode* to `nudge` for a fixed step.
+
+A held key can't leave a camera drifting: key-up always sends a stop, the deck
+releases everything it holds if the tab loses focus or is hidden (which is what
+happens when an OBS dock is closed), and the server arms a 20-second watchdog
+in case the browser never comes back.
 
 ## Plugins
 

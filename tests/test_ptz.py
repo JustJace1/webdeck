@@ -346,6 +346,183 @@ class TestExposureAndTracking(unittest.TestCase):
         self.assertTrue(any("autotrack&2" in p for p in self.wait(fake, 1)))
 
 
+class TestHold(unittest.TestCase):
+    """Press-and-hold movement: keyDown moves, keyUp stops."""
+
+    def setUp(self):
+        from webdeck import actions
+        actions._held.clear()
+        ptz._bright_cache.clear()
+        ptz._track_cache.clear()
+
+    class R:
+        def __init__(self, settings):
+            self._s = settings
+
+        def ptz_settings(self):
+            return self._s
+
+    def wait(self, fake, n=1, timeout=3):
+        deadline = time.time() + timeout
+        while time.time() < deadline and len(fake.frames if hasattr(fake, "frames") else fake.paths) < n:
+            time.sleep(0.01)
+        return fake
+
+    def test_visca_hold_moves_then_stops(self):
+        from webdeck import actions
+        fake = FakeVisca()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "visa-ip"})
+        out = actions.get("ptz.move").run(
+            {"direction": "right", "pan_speed": 12, "tilt_speed": 6}, rt, "k1")
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("holding right", out["log"])
+        self.wait(fake)
+        payload = fake.payloads()[0]
+        self.assertEqual(payload[:4], bytes([0x81, 0x01, 0x06, 0x01]))
+        self.assertEqual(payload[4], 12)
+        self.assertEqual(payload[6], 0x02)          # right
+
+        out = actions.get("ptz.move").release({}, rt, "k1")
+        self.assertIn("stopped", out["log"])
+        deadline = time.time() + 3
+        while time.time() < deadline and len(fake.frames) < 2:
+            time.sleep(0.01)
+        self.assertEqual(fake.payloads()[1],
+                         bytes([0x81, 0x01, 0x06, 0x01, 0, 0, 3, 3, 0xFF]))
+
+    def test_http_hold_moves_then_stops(self):
+        from webdeck import actions
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        actions.get("ptz.move").run({"direction": "left", "pan_speed": 9,
+                                     "tilt_speed": 7}, rt, "k2")
+        actions.get("ptz.move").release({"direction": "left"}, rt, "k2")
+        deadline = time.time() + 3
+        while time.time() < deadline and len(fake.paths) < 2:
+            time.sleep(0.02)
+        self.assertTrue(any("left&9&7" in p for p in fake.paths), fake.paths)
+        self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+
+    def test_nudge_mode_is_still_a_fixed_step(self):
+        from webdeck import actions
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.move").run({"direction": "up", "mode": "nudge",
+                                           "duration": 90}, rt, "k3")
+        self.assertEqual(out["flash"], "ok")
+        self.assertNotIn("k3", actions._held)
+        deadline = time.time() + 3
+        while time.time() < deadline and len([p for p in fake.paths if "ptz_stop" in p]) < 1:
+            time.sleep(0.02)
+        self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+
+    def test_release_does_not_cut_a_nudge_short(self):
+        from webdeck import actions
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.move").run({"direction": "up", "mode": "nudge",
+                                           "duration": 400}, rt, "n1")
+        self.assertEqual(out["flash"], "ok")
+        time.sleep(0.05)
+        actions.get("ptz.move").release({"mode": "nudge"}, rt, "n1")
+        stops = [p for p in fake.paths if "ptz_stop" in p]
+        self.assertEqual(stops, [], "keyUp must not stop a timed nudge early")
+        deadline = time.time() + 3
+        while time.time() < deadline and not any("ptz_stop" in p for p in fake.paths):
+            time.sleep(0.02)
+        self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+
+    def test_watchdog_stops_a_key_that_is_never_released(self):
+        from webdeck import actions
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        original = actions.HOLD_WATCHDOG_SECONDS
+        actions.HOLD_WATCHDOG_SECONDS = 0.3
+        try:
+            actions.get("ptz.move").run({"direction": "right"}, rt, "k4")
+            deadline = time.time() + 3
+            while time.time() < deadline and not any("ptz_stop" in p for p in fake.paths):
+                time.sleep(0.02)
+            self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+            self.assertNotIn("k4", actions._held)
+        finally:
+            actions.HOLD_WATCHDOG_SECONDS = original
+
+    def test_release_without_a_held_key_still_stops(self):
+        from webdeck import actions
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.move").release({"camera": 1}, rt, "never-pressed")
+        self.assertIn("stopped", out["log"])
+        deadline = time.time() + 3
+        while time.time() < deadline and not fake.paths:
+            time.sleep(0.02)
+        self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+
+    def test_zoom_hold_uses_the_zoom_stop(self):
+        from webdeck import actions
+        fake = FakeVisca()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "visa-ip"})
+        actions.get("ptz.zoom").run({"direction": "in", "speed": 5}, rt, "z1")
+        actions.get("ptz.zoom").release({}, rt, "z1")
+        deadline = time.time() + 3
+        while time.time() < deadline and len(fake.frames) < 2:
+            time.sleep(0.01)
+        start, stop = fake.payloads()[:2]
+        self.assertEqual(start, bytes([0x81, 0x01, 0x04, 0x07, 0x25, 0xFF]))
+        self.assertEqual(stop, bytes([0x81, 0x01, 0x04, 0x07, 0x00, 0xFF]))
+
+    def test_runtime_press_and_release_reach_the_camera(self):
+        """The whole path: WS keyDown/keyUp -> runtime.press -> action."""
+        import shutil
+        import tempfile
+        from webdeck import actions as actions_mod
+        from webdeck.plugins import PluginManager
+        from webdeck.runtime import Runtime
+
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        rt = Runtime(os.path.join(tmp, "p.json"),
+                     PluginManager(lambda: 1, extra_dirs=[]))
+        rt.update_global_settings({"ptz": {"cameras": [
+            {"host": "127.0.0.1", "port": fake.port, "protocol": "http"}]}})
+        deck_id = rt.deck()["id"]
+        rt.set_key(deck_id, 0, [], 0, {"kind": "builtin", "action": "ptz.move",
+                                       "settings": {"direction": "right",
+                                                    "mode": "hold"}})
+        key_id = rt.deck(deck_id)["pages"][0]["keys"][0]["id"]
+        rt.press(key_id, True)
+        time.sleep(0.15)
+        rt.press(key_id, False)
+        deadline = time.time() + 3
+        while time.time() < deadline and not any("ptz_stop" in p for p in fake.paths):
+            time.sleep(0.02)
+        self.assertTrue(any("right&" in p for p in fake.paths), fake.paths)
+        self.assertTrue(any("ptz_stop" in p for p in fake.paths), fake.paths)
+        inst = rt.deck(deck_id)["pages"][0]["keys"][0]
+        self.assertIn("stopped", inst["last"])
+        self.assertEqual(actions_mod._held, {})
+
+    def test_hold_is_declared_and_non_hold_actions_ignore_keyup(self):
+        from webdeck import actions
+        self.assertTrue(actions.get("ptz.move").holds)
+        self.assertTrue(actions.get("ptz.zoom").holds)
+        self.assertFalse(actions.get("ptz.home").holds)
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        self.assertEqual(actions.get("ptz.home").release({}, rt, "x"), {})
+
+
 class TestActions(unittest.TestCase):
     """The built-in actions wired to a runtime's global PTZ settings."""
 

@@ -763,7 +763,11 @@ class Runtime:
                                  daemon=True).start()
             return None
         if not down:
-            self.notify()
+            bi = actions.get(inst.get("action"))
+            if bi is not None and bi.holds:
+                self._run_builtin(inst, bi, release=True)
+            else:
+                self.notify()
             return None
         bi = actions.get(inst.get("action"))
         if not bi:
@@ -773,9 +777,14 @@ class Runtime:
         self._run_builtin(inst, bi)
         return None
 
-    def _run_builtin(self, inst, bi, runtime=None):
+    def _run_builtin(self, inst, bi, runtime=None, release=False):
         try:
-            result = bi.run(inst.get("settings"), runtime or self, inst.get("id"))
+            settings = inst.get("settings")
+            holder = runtime or self
+            if release:
+                result = bi.release(settings, holder, inst.get("id"))
+            else:
+                result = bi.run(settings, holder, inst.get("id"))
         except Exception as exc:                 # noqa: BLE001
             result = {"flash": "alert", "log": f"{type(exc).__name__}: {exc}"}
         if result.get("title") is not None:
