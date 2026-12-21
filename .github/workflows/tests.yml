@@ -8,23 +8,33 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: py${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        # 3.9 is what macOS CommandLineTools ships, 3.12 is current
-        python: ["3.9", "3.12"]
+        include:
+          # 3.9 is what macOS CommandLineTools ships; keep it working
+          - os: ubuntu-22.04
+            python: "3.9"
+          - os: ubuntu-latest
+            python: "3.12"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
           node-version: "18"
+      - name: versions
+        run: |
+          python -V
+          node -v
       - name: unit tests
         run: python -m unittest discover -s tests -t . -v
       - name: cli smoke
         run: |
           python -m webdeck actions | head -20
+          python -m webdeck decks --config "$RUNNER_TEMP/p.json"
           python -m webdeck doctor || true
