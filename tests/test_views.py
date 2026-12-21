@@ -223,7 +223,22 @@ class TestStreams(unittest.TestCase):
         threading.Thread(target=cls.cam.serve_forever, daemon=True).start()
         cam_url = f"http://127.0.0.1:{cls.cam.server_address[1]}/mjpg/video.mjpg"
 
-        os.environ["WEBDECK_FFMPEG"] = "/tmp/fake-ffmpeg.py"
+        # a stand-in ffmpeg, written inside the temp dir so CI has one too
+        cls.ffmpeg = os.path.join(cls.tmp, "fake-ffmpeg")
+        with open(cls.ffmpeg, "w") as fh:
+            fh.write(
+                f"#!{sys.executable}\n"
+                "import sys, time\n"
+                f"JPEG = {jpeg!r}\n"
+                "out = sys.stdout.buffer\n"
+                "out.write(b'--ffmpeg\\r\\nContent-Type: image/jpeg\\r\\n"
+                "Content-Length: ' + str(len(JPEG)).encode() + b'\\r\\n\\r\\n')\n"
+                "out.write(JPEG)\n"
+                "out.write(b'\\r\\n')\n"
+                "out.flush()\n"
+                "time.sleep(0.2)\n")
+        os.chmod(cls.ffmpeg, 0o755)
+        os.environ["WEBDECK_FFMPEG"] = cls.ffmpeg
         cls.app = App(port=0, config_path=os.path.join(cls.tmp, "p.json"),
                       quiet=True, watch_obs=False)
         cls.app.runtime.update_global_settings({"views": {"tiles": [
@@ -283,7 +298,7 @@ class TestStreams(unittest.TestCase):
             self.assertEqual(status, 502)
             self.assertIn(b"ffmpeg", body)
         finally:
-            os.environ["WEBDECK_FFMPEG"] = "/tmp/fake-ffmpeg.py"
+            os.environ["WEBDECK_FFMPEG"] = self.ffmpeg
 
 
 class TestViewEndpoint(unittest.TestCase):
