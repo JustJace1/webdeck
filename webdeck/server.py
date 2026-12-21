@@ -361,6 +361,22 @@ class App:
                     return self._json(app.runtime.decks_summary())
                 if path == "/api/clipboard":
                     return self._json(app.runtime.clipboard_info())
+                if path == "/api/views":
+                    return self._json({"tiles": app.runtime.view_tiles()})
+                if path.startswith("/api/view/"):
+                    name = path.split("/")[-1].split(".")[0]
+                    try:
+                        index = int(name)
+                        width = int(query.get("w", ["640"])[0] or 640)
+                    except ValueError:
+                        return self._json({"error": "bad tile"}, 400)
+                    try:
+                        data = app.runtime.view_frame(index, width=width)
+                    except KeyError:
+                        return self._json({"error": "no such tile"}, 404)
+                    except Exception as exc:         # noqa: BLE001
+                        return self._json({"error": str(exc)}, 502)
+                    return self._send(200, data, "image/jpeg")
                 if path == "/api/state":
                     page = int(query.get("page", ["0"])[0] or 0)
                     return self._json({"ws_port": app.ws_port,
@@ -389,6 +405,8 @@ class App:
                     return self._file(os.path.join(STATIC_DIR, "decks.html"), "text/html")
                 if path == "/config" or path.startswith("/config/"):
                     return self._file(os.path.join(STATIC_DIR, "config.html"), "text/html")
+                if path == "/views" or path.startswith("/views/"):
+                    return self._file(os.path.join(STATIC_DIR, "views.html"), "text/html")
                 if path.startswith("/static/"):
                     name = path.split("/")[-1]
                     if name in STATIC_FILES:

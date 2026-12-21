@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cameras · webdeck</title>
+<link rel="stylesheet" href="/static/webdeck.css">
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .wall {
+    flex: 1; min-height: 0; display: grid; gap: 10px; padding: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    align-content: stretch;
+  }
+  .tile {
+    position: relative; overflow: hidden; border-radius: 12px;
+    background: #0d0d10 center/cover no-repeat; border: 1px solid #22222a;
+    min-height: 0; display: flex; align-items: center; justify-content: center;
+  }
+  .tile img {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; background: #07070a;
+  }
+  .tile .label {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+    padding: 16px 10px 6px;
+    font: 500 11px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase;
+    color: #ececf0; background: linear-gradient(transparent, rgba(0,0,0,.75));
+    display: flex; align-items: center; gap: 7px;
+  }
+  .tile .dot { width: 6px; height: 6px; border-radius: 50%; background: #55555f; }
+  .tile.live .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(65,184,131,.15); }
+  .tile.error .dot { background: var(--alert); }
+  .tile .msg {
+    position: relative; z-index: 1; color: var(--ink-faint); font-size: 12px; text-align: center;
+    padding: 0 14px;
+  }
+  .empty { padding: 40px; text-align: center; color: var(--ink-mute); }
+  body.kiosk .topbar { display: none; }
+  body.kiosk .wall { padding: 6px; gap: 6px; }
+  @media (max-width: 620px) { .wall { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body class="page">
+<div class="topbar">
+  <span class="dot on"></span>
+  <h1>cameras</h1>
+  <div class="spacer"></div>
+  <span class="meta" id="fps"></span>
+  <a class="btn small" href="/">Decks</a>
+  <a class="btn small" href="/config">Configure</a>
+</div>
+<div class="wall" id="wall"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const params = new URLSearchParams(location.search);
+const flag = (v) => v !== null && v !== '0' && v !== 'false';
+if (flag(params.get('chrome') === null ? null : params.get('chrome') === '0' ? '1' : params.get('chrome'))
+    || flag(params.get('kiosk')) || flag(params.get('embed')) || flag(params.get('dock'))
+    || location.hash.replace('#', '').toLowerCase() === 'kiosk') {
+  document.body.classList.add('kiosk');
+}
+// how often each tile asks for a fresh frame
+const EVERY = Math.max(200, parseInt(params.get('every') || '1000', 10) || 1000);
+// ask the server for a frame roughly the size we display
+const ASK_W = Math.min(1280, Math.max(320, Math.round(window.innerWidth / 2)));
+
+function tileEl(tile, index) {
+  const el = document.createElement('div');
+  el.className = 'tile';
+  const img = document.createElement('img');
+  img.alt = tile.label || `camera ${index + 1}`;
+  const label = document.createElement('div');
+  label.className = 'label';
+  label.innerHTML = `<span class="dot"></span><span>${esc(tile.label || (tile.kind === 'ptz' ? 'camera ' + tile.target : tile.target) || 'camera ' + (index + 1))}</span>`;
+  el.appendChild(img);
+  el.appendChild(label);
+
+  let last = 0, failures = 0, timer = null, stopped = false;
+
+  const tick = () => {
+    if (stopped) return;
+    const url = `/api/view/${index}.jpg?w=${ASK_W}&t=${Date.now()}`;
+    const probe = new Image();
+    probe.onload = () => {
+      img.src = probe.src;            // swap only once the new frame decoded
+      last = Date.now();
+      failures = 0;
+      el.classList.add('live');
+      el.classList.remove('error');
+      img.style.display = '';
+      const m = el.querySelector('.msg'); if (m) m.remove();
+    };
+    probe.onerror = () => {
+      failures++;
+      if (failures >= 2) {
+        el.classList.add('error');
+        el.classList.remove('live');
+        if (failures === 2) {
+          const msg = document.createElement('div');
+          msg.className = 'msg';
+          msg.textContent = 'no signal';
+          el.appendChild(msg);
+        }
+      }
+    };
+    probe.src = url;
+    timer = setTimeout(tick, EVERY);
+  };
+
+  // don't hammer the camera when the tab/dock is hidden
+  document.addEventListener('visibilitychange', () => {
+    stopped = document.hidden;
+    if (!stopped) { clearTimeout(timer); tick(); }
+  });
+  tick();
+  return el;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+async function boot() {
+  const { tiles } = await (await fetch('/api/views')).json();
+  const wall = $('#wall');
+  if (!tiles.length) {
+    wall.innerHTML = '<div class="empty"><p>No preview tiles yet.</p>'
+      + '<p class="meta">Add cameras in the configurator → <a href="/config">Settings ▸ Cameras</a>.</p></div>';
+    return;
+  }
+  tiles.forEach((tile, i) => wall.appendChild(tileEl(tile, i)));
+  $('#fps').textContent = `${tiles.length} camera${tiles.length === 1 ? '' : 's'} · ${EVERY} ms`;
+}
+
+window.addEventListener('resize', () => location.reload());
+boot();
+</script>
+</body>
+</html>

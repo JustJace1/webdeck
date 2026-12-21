@@ -75,6 +75,8 @@ class FakeHTTPCamera:
                     return
                 if "get_imageattr" in self.path:
                     body = outer.imageattr.encode()
+                elif "snapshot" in self.path:
+                    body = b"\xff\xd8FAKEJPEG\xff\xd9"
                 else:
                     body = b"ok"
                 self.send_response(200)

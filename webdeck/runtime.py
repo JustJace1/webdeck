@@ -59,6 +59,7 @@ class Runtime:
                          "muted": {}, "filters": {}, "visible": {}}
         self.timers = {}                          # instance id -> countdown
         self._timer_thread = None
+        self._view_cache = {}                     # (tile, width) -> (ts, jpeg)
         self.log: list[str] = []
         self.config = self._default_config()
         self.load()
@@ -75,6 +76,7 @@ class Runtime:
                 "ptz": {"cameras": [
                     {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80},
                 ]},
+                "views": {"tiles": []},
             },
             "decks": [{
                 "id": uuid.uuid4().hex[:8],
@@ -131,6 +133,7 @@ class Runtime:
         obs.setdefault("port", 4455)
         obs.setdefault("password", "")
         self._normalise_ptz(settings)
+        self._normalise_views(settings)
         decks = self.config.setdefault("decks", [])
         if not decks:
             self.config["decks"] = self._default_config()["decks"]
@@ -237,6 +240,60 @@ class Runtime:
         if not isinstance(cameras, list):
             cameras = []
         ptz["cameras"] = [self._clean_camera(c) for c in cameras][:MAX_CAMERAS]
+
+    # -- camera preview tiles --------------------------------------------
+    MAX_VIEWS = 6
+
+    @classmethod
+    def _clean_tile(cls, raw):
+        tile = {"label": "", "kind": "obs", "target": ""}
+        if not isinstance(raw, dict):
+            return tile
+        tile["label"] = str(raw.get("label") or "").strip()[:24]
+        kind = str(raw.get("kind") or "obs").strip().lower()
+        tile["kind"] = kind if kind in ("obs", "ptz") else "obs"
+        tile["target"] = str(raw.get("target") or "").strip()
+        return tile
+
+    def _normalise_views(self, settings):
+        views = settings.setdefault("views", {})
+        tiles = views.get("tiles")
+        if not isinstance(tiles, list):
+            tiles = []
+        views["tiles"] = [self._clean_tile(t) for t in tiles][:self.MAX_VIEWS]
+
+    def view_tiles(self):
+        return list((self.config.get("settings", {}).get("views") or {}).get("tiles") or [])
+
+    def view_frame(self, index, width=640):
+        """A JPEG for preview tile `index`, fetched from OBS or the camera."""
+        tiles = self.view_tiles()
+        if not (0 <= int(index) < len(tiles)):
+            raise KeyError("no such preview tile")
+        tile = tiles[int(index)]
+        target = (tile.get("target") or "").strip()
+        if not target:
+            raise ValueError("that tile has no source yet")
+
+        cache_key = (int(index), int(width))
+        cached = self._view_cache.get(cache_key)
+        if cached and time.time() - cached[0] < 1.5:
+            return cached[1]
+
+        if tile.get("kind") == "ptz":
+            from . import ptz as ptz_mod
+            settings = self.ptz_camera(int(target))
+            if not (settings.get("host") or "").strip():
+                raise ValueError(f"camera {target} isn't set up")
+            data = ptz_mod.camera_for(settings).snapshot()
+        else:
+            from . import obs as obs_mod
+            cfg = self.obs_settings()
+            data = obs_mod.source_screenshot(
+                cfg.get("host") or "127.0.0.1", int(cfg.get("port") or 4455),
+                cfg.get("password") or "", target, width=int(width))
+        self._view_cache[cache_key] = (time.time(), data)
+        return data
 
     def ptz_settings(self):
         return self.config.get("settings", {}).get("ptz", {}) or {}
@@ -377,7 +434,8 @@ class Runtime:
         obs["has_password"] = bool(password)
         obs["password"] = ""
         return {"obs": obs,
-                "ptz": {"cameras": [dict(c) for c in self.ptz_cameras()]}}
+                "ptz": {"cameras": [dict(c) for c in self.ptz_cameras()]},
+                "views": {"tiles": [dict(t) for t in self.view_tiles()]}}
 
     def update_global_settings(self, incoming):
         from . import obs as obs_mod
@@ -418,6 +476,12 @@ class Runtime:
             with self.lock:
                 self.config.setdefault("settings", {})["ptz"] = {
                     "cameras": cameras[:MAX_CAMERAS]}
+        views_in = (incoming or {}).get("views")
+        if views_in is not None and isinstance(views_in.get("tiles"), list):
+            tiles = [self._clean_tile(t) for t in views_in["tiles"]]
+            with self.lock:
+                self.config.setdefault("settings", {})["views"] = {
+                    "tiles": tiles[:self.MAX_VIEWS]}
         with self.lock:
             self.config.setdefault("settings", {})["obs"] = current
             self.save()

@@ -51,6 +51,18 @@ class FakeOBS:
         self.port = self.server.address()[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
+    def close(self):
+        for conn in list(self.clients):
+            try:
+                conn.close()
+            except Exception:                     # noqa: BLE001
+                pass
+        try:
+            self.server.shutdown()
+            self.server.server_close()
+        except Exception:                         # noqa: BLE001
+            pass
+
     def broadcast(self, event_type, event_data):
         """Push an obs-websocket Event (op 5) to every connected client."""
         for conn in list(self.clients):
@@ -154,6 +166,12 @@ class FakeOBS:
                 self.broadcast("SceneItemEnableStateChanged",
                                {"sceneName": scene, "sceneItemId": item_id,
                                 "sceneItemEnabled": enabled})
+            elif rtype == "GetSourceScreenshot":
+                import base64 as _b64
+                self.screenshot_for = (d.get("requestData") or {}).get("sourceName")
+                data = {"imageFormat": "jpg",
+                        "imageData": "data:image/jpg;base64,"
+                                     + _b64.b64encode(b"\xff\xd8OBSJPEG\xff\xd9").decode()}
             elif rtype == "GetSceneItemList":
                 scene = (d.get("requestData") or {}).get("sceneName")
                 data = {"sceneItems": [

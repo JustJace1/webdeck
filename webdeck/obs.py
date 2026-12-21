@@ -95,6 +95,23 @@ def list_sources(host="127.0.0.1", port=4455, password=""):
     return info.get("sources") or []
 
 
+def source_screenshot(host, port, password, source, width=640):
+    """A JPEG still of any OBS source (base64 decoded), for preview tiles."""
+    if not source:
+        raise OBSError("no source given")
+    client = client_for(host, port, password)
+    data = client.request("GetSourceScreenshot", {
+        "sourceName": source, "imageFormat": "jpg", "imageWidth": int(width)})
+    raw = (data or {}).get("imageData") or ""
+    if not raw:
+        raise OBSError("OBS returned no image")
+    payload = raw.split(",", 1)[-1]
+    try:
+        return base64.b64decode(payload)
+    except Exception as exc:                     # noqa: BLE001
+        raise OBSError(f"bad image data: {exc}") from exc
+
+
 def list_filters(host, port, password, source=""):
     """Filter names on one source, for the key editor's dropdown."""
     if not source:

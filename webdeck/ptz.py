@@ -333,6 +333,26 @@ class Camera:
         timer.start()
         return timer
 
+    # -- stills ----------------------------------------------------------
+    def snapshot(self, timeout=None, path="/snapshot.jpg"):
+        """One JPEG frame from the camera (PTZOptics serves /snapshot.jpg)."""
+        if not self.host:
+            raise PTZError("no camera host configured")
+        base = f"http://{self.host}:{self.security_port()}"
+        last_error = None
+        for candidate in (path, "/cgi-bin/snapshot.cgi?snapshot"):
+            try:
+                with urllib.request.urlopen(base + candidate,
+                                            timeout=timeout or self.timeout) as resp:
+                    data = resp.read()
+                    ctype = resp.headers.get("Content-Type", "")
+                    if data[:2] == b"\xff\xd8" or "image" in ctype:
+                        return data
+                    last_error = PTZError(f"camera sent {ctype or 'no content-type'}")
+            except (urllib.error.URLError, OSError) as exc:
+                last_error = PTZError(f"snapshot failed: {exc}")
+        raise last_error or PTZError("snapshot failed")
+
     # -- probing ---------------------------------------------------------
     def probe(self):
         """Cheap liveness check; returns a dict describing what answered."""

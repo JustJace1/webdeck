@@ -24,6 +24,7 @@ MEDIA: docs/shot-landing.png · docs/shot-kiosk.png · docs/shot-config.png
 |---|---|
 | `/` | **Deck picker** — every deck you have, with its URL. Also where you create decks and import profiles. |
 | `/<path>` | **The deck itself** — big keys, folder navigation, page tabs. This is what you open on a phone or a tablet. |
+| `/views` | **Camera wall** — live preview tiles (OBS sources or PTZ cameras), kiosk-friendly. |
 | `/config` | **The configurator** — edit decks, pages, keys, folders, multi-actions, OBS connection. Drag a key onto another to swap, onto an empty slot to move, or copy/paste (`⌘C` / `⌘V`, or Copy/Paste in the key's panel). |
 
 They're deliberately separate: the deck page has no editing UI at all (nothing to
@@ -147,6 +148,27 @@ ids it found — send me that and the mapping gets adjusted.
 OBS connection (host/port/password) lives in **one place**: the configurator's
 **OBS** button. The password is never sent back to the browser — the field says
 “stored — leave blank to keep”, and there's a *clear stored password* checkbox.
+
+## Camera previews
+
+`/views` is a multiview wall: up to six tiles, each pulling a still roughly once a
+second, with a red dot when a feed stops answering.
+
+MEDIA: docs/shot-cameras-wall.png
+
+Set the tiles in **Cameras** in the configurator — a label plus either:
+
+- **OBS source** — any source or scene name; the frame comes from OBS itself
+  (`GetSourceScreenshot`), so it shows exactly what OBS shows, including PTZ
+  cameras added as video-capture sources.
+- **PTZ camera** — one of the cameras from the PTZ panel; the frame comes straight
+  from the camera's own `/snapshot.jpg`, so it works without OBS running.
+
+`?chrome=0` drops the header, so the wall can live in an OBS dock beside the deck.
+It's stills polled on a timer, not video: no audio, no 30 fps, but nothing to
+install and it behaves in Chromium's embedded browser. Poll rate is `?every=`
+(default 1000 ms); the server caches a frame for 1.5 s so several viewers don't
+hammer the camera.
 
 ## Live OBS state and countdowns
 

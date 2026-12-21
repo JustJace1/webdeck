@@ -44,6 +44,19 @@
   }
   .step .mini:hover { color: var(--ink); background: var(--surface-3); }
   .picker-search input { font: 400 13px/1.4 var(--sans); }
+  /* camera preview tiles */
+  .tiles { display: flex; flex-direction: column; gap: 8px; }
+  .tile-row {
+    display: flex; gap: 7px; align-items: center;
+    border: 1px solid var(--line); border-radius: var(--r-2);
+    background: var(--surface-2); padding: 8px 9px;
+  }
+  .tile-row .n {
+    font: 500 10px/1 var(--sans); letter-spacing: .1em; color: var(--ink-faint);
+    width: 22px; flex: none; text-transform: uppercase;
+  }
+  .tile-row input { flex: 1.1; font-size: 12px; padding: 6px 8px; min-width: 0; }
+  .tile-row select { flex: 1; font: 400 12px/1.3 var(--sans); padding: 6px 8px; min-width: 0; }
   /* PTZ camera list */
   .cams { display: flex; flex-direction: column; gap: 10px; }
   .cam {
@@ -80,6 +93,7 @@
   <button class="btn small" id="deck-settings">Deck settings</button>
   <button class="btn small" id="obs-settings">OBS</button>
   <button class="btn small" id="ptz-settings">PTZ</button>
+  <button class="btn small" id="views-settings">Cameras</button>
   <a class="btn small" href="/">All decks</a>
 </div>
 
@@ -880,6 +894,80 @@ $('#obs-settings').onclick = async () => {
       out.textContent = res.error || 'failed';
     }
   };
+};
+
+/* ---------- camera preview tiles ---------- */
+const MAX_TILES = 6;
+
+$('#views-settings').onclick = async () => {
+  const s = await api('/api/settings');
+  const tiles = (s.views && s.views.tiles) || [];
+  const cams = (s.ptz && s.ptz.cameras) || [];
+  let sources = [];
+  try { sources = (await api('/api/options?source=obs.sources')).options || []; } catch (e) { /* OBS down */ }
+
+  const optionsFor = (kind) => kind === 'ptz'
+    ? cams.map((c, i) => ({ value: String(i + 1), label: `camera ${i + 1}${c.host ? ' · ' + c.host : ''}` }))
+    : sources.map(n => ({ value: n, label: n }));
+
+  const rows = [];
+  for (let n = 0; n < MAX_TILES; n++) {
+    const tile = tiles[n] || { label: '', kind: 'obs', target: '' };
+    const kind = tile.kind || 'obs';
+    const opts = optionsFor(kind);
+    rows.push(`
+      <div class="tile-row" data-tile="${n}">
+        <span class="n">${n + 1}</span>
+        <input type="text" id="tile-label-${n}" value="${esc(tile.label || '')}" placeholder="label">
+        <select id="tile-kind-${n}">
+          <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
+          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
+        </select>
+        <select id="tile-target-${n}">
+          <option value="">—</option>
+          ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+        </select>
+      </div>`);
+  }
+
+  const html = `
+    <h3 class="sec">Camera preview tiles</h3>
+    <p class="meta">What the <a href="/views" target="_blank">/views</a> page shows, up to
+      ${MAX_TILES} tiles. An OBS source is any scene or source name (a PTZ camera
+      usually shows up as a scene or a Video Capture source); a PTZ camera pulls a
+      still straight from the camera's own web server.</p>
+    <div class="tiles">${rows.join('')}</div>
+    <p class="meta" style="margin-top:14px">Open the wall at <span class="mono">/views</span>
+      — add <span class="mono">?chrome=0</span> to drop the header for an OBS dock.</p>`;
+
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    const out = [];
+    for (let n = 0; n < MAX_TILES; n++) {
+      const target = ($(`#tile-target-${n}`) || {}).value || '';
+      if (!target) continue;
+      out.push({
+        label: ($(`#tile-label-${n}`) || {}).value || '',
+        kind: ($(`#tile-kind-${n}`) || {}).value || 'obs',
+        target,
+      });
+    }
+    await api('/api/settings', { views: { tiles: out } });
+    toast(`saved ${out.length} tile${out.length === 1 ? '' : 's'}`);
+    closeDrawer();
+  };
+  openDrawer('Cameras', html, [save]);
+
+  for (let n = 0; n < MAX_TILES; n++) {
+    $(`#tile-kind-${n}`).onchange = (ev) => {
+      const kind = ev.target.value;
+      const sel = $(`#tile-target-${n}`);
+      const current = sel.value;
+      sel.innerHTML = '<option value="">—</option>' + optionsFor(kind)
+        .map(o => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+    };
+  }
 };
 
 /* ---------- PTZ cameras (up to 5) ---------- */
