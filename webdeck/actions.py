@@ -516,12 +516,27 @@ register(Builtin(
 # -- PTZ cameras (VISCA over IP / PTZOptics HTTP CGI) ------------------------
 # Connection lives in Settings (host/port/protocol), so each key is just a verb.
 
-def ptz_camera(runtime):
+def ptz_camera(runtime, number=1):
+    """Camera N from the global settings (1-based; up to MAX_CAMERAS)."""
     from . import ptz
+    try:
+        want = int(number or 1)
+    except (TypeError, ValueError):
+        want = 1
+    want = max(1, min(ptz.MAX_CAMERAS, want))
     settings = {}
-    if runtime is not None and hasattr(runtime, "ptz_settings"):
-        settings = runtime.ptz_settings() or {}
+    if runtime is not None:
+        if hasattr(runtime, "ptz_camera"):
+            settings = runtime.ptz_camera(want) or {}
+        elif hasattr(runtime, "ptz_settings"):
+            settings = runtime.ptz_settings() or {}
+    if not (settings.get("host") or "").strip():
+        raise RuntimeError(f"camera {want} isn't set up — add it in Settings ▸ PTZ")
     return ptz.camera_for(settings)
+
+
+def _cam(cfg):
+    return cfg.get("camera") or 1
 
 
 def _ptz_error(exc):
@@ -531,7 +546,7 @@ def _ptz_error(exc):
 def _run_ptz_preset(cfg, runtime, key):
     try:
         number = int(cfg.get("preset") or 0)
-        ptz_camera(runtime).preset_recall(number)
+        ptz_camera(runtime, _cam(cfg)).preset_recall(number)
         return {"title": f"P{number}", "flash": "ok", "log": f"PTZ preset {number}"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
@@ -540,7 +555,7 @@ def _run_ptz_preset(cfg, runtime, key):
 def _run_ptz_preset_save(cfg, runtime, key):
     try:
         number = int(cfg.get("preset") or 0)
-        ptz_camera(runtime).preset_set(number)
+        ptz_camera(runtime, _cam(cfg)).preset_set(number)
         return {"flash": "ok", "log": f"PTZ preset {number} saved"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
@@ -548,7 +563,7 @@ def _run_ptz_preset_save(cfg, runtime, key):
 
 def _run_ptz_home(cfg, runtime, key):
     try:
-        ptz_camera(runtime).home()
+        ptz_camera(runtime, _cam(cfg)).home()
         return {"flash": "ok", "log": "PTZ home"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
@@ -557,7 +572,7 @@ def _run_ptz_home(cfg, runtime, key):
 def _run_ptz_move(cfg, runtime, key):
     try:
         direction = cfg.get("direction") or "left"
-        ptz_camera(runtime).nudge(
+        ptz_camera(runtime, _cam(cfg)).nudge(
             direction,
             pan_speed=int(cfg.get("pan_speed") or 8),
             tilt_speed=int(cfg.get("tilt_speed") or 8),
@@ -570,7 +585,7 @@ def _run_ptz_move(cfg, runtime, key):
 def _run_ptz_zoom(cfg, runtime, key):
     try:
         direction = cfg.get("direction") or "in"
-        ptz_camera(runtime).zoom_nudge(
+        ptz_camera(runtime, _cam(cfg)).zoom_nudge(
             direction,
             speed=int(cfg.get("speed") or 4),
             duration_ms=int(cfg.get("duration") or 400))
@@ -582,32 +597,36 @@ def _run_ptz_zoom(cfg, runtime, key):
 def _run_ptz_focus(cfg, runtime, key):
     try:
         mode = cfg.get("mode") or "auto"
-        ptz_camera(runtime).focus(mode)
+        ptz_camera(runtime, _cam(cfg)).focus(mode)
         return {"flash": "ok", "log": f"PTZ focus {mode}"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
 
 
-PTZ_NOTE = "Camera address comes from Settings ▸ PTZ"
+PTZ_NOTE = "Camera addresses come from Settings ▸ PTZ (up to 5)"
+CAMERA_FIELD = Field("camera", "Camera (1–5)", type="number", default=1,
+                     hint="which camera in Settings ▸ PTZ")
 
 register(Builtin(
     "ptz.preset", "PTZ: Preset", "🎯",
-    [Field("preset", "Preset number", type="number", default=1,
+    [CAMERA_FIELD,
+     Field("preset", "Preset number", type="number", default=1,
            hint="0–254; recall the stored position")],
     _run_ptz_preset, description=PTZ_NOTE))
 
 register(Builtin(
     "ptz.preset.save", "PTZ: Save preset", "📌",
-    [Field("preset", "Preset number", type="number", default=1)],
+    [CAMERA_FIELD, Field("preset", "Preset number", type="number", default=1)],
     _run_ptz_preset_save, description=PTZ_NOTE))
 
 register(Builtin(
-    "ptz.home", "PTZ: Home", "🏠", [],
+    "ptz.home", "PTZ: Home", "🏠", [CAMERA_FIELD],
     _run_ptz_home, description=PTZ_NOTE))
 
 register(Builtin(
     "ptz.move", "PTZ: Move", "🕹",
-    [Field("direction", "Direction", type="select", default="left",
+    [CAMERA_FIELD,
+     Field("direction", "Direction", type="select", default="left",
            options=["left", "right", "up", "down", "upleft", "upright",
                     "downleft", "downright"]),
      Field("pan_speed", "Pan speed (1–24)", type="number", default=8),
@@ -617,7 +636,8 @@ register(Builtin(
 
 register(Builtin(
     "ptz.zoom", "PTZ: Zoom", "🔍",
-    [Field("direction", "Direction", type="select", default="in",
+    [CAMERA_FIELD,
+     Field("direction", "Direction", type="select", default="in",
            options=["in", "out"]),
      Field("speed", "Zoom speed (0–7)", type="number", default=4),
      Field("duration", "Zoom for (ms)", type="number", default=400)],
@@ -626,7 +646,7 @@ register(Builtin(
 def _run_ptz_tracking(cfg, runtime, key):
     try:
         mode = cfg.get("mode") or "toggle"
-        res = ptz_camera(runtime).autotrack(mode)
+        res = ptz_camera(runtime, _cam(cfg)).autotrack(mode)
         return {"flash": "ok", "title": "TRACK " + ("on" if res["mode"] == "on" else "off"),
                 "log": f"PTZ auto tracking {res['mode']}"}
     except Exception as exc:                     # noqa: BLE001
@@ -636,7 +656,8 @@ def _run_ptz_tracking(cfg, runtime, key):
 def _run_ptz_exposure(cfg, runtime, key):
     try:
         direction = cfg.get("direction") or "up"
-        res = ptz_camera(runtime).exposure_comp(direction, step=cfg.get("step") or 1)
+        res = ptz_camera(runtime, _cam(cfg)).exposure_comp(
+            direction, step=cfg.get("step") or 1)
         label = {"up": "exp +", "down": "exp −", "reset": "exp 0"}.get(direction, "exp")
         log = f"PTZ {label}"
         if res.get("level") is not None:
@@ -648,14 +669,16 @@ def _run_ptz_exposure(cfg, runtime, key):
 
 register(Builtin(
     "ptz.tracking", "PTZ: Auto tracking", "👁",
-    [Field("mode", "Mode", type="select", default="toggle",
+    [CAMERA_FIELD,
+     Field("mode", "Mode", type="select", default="toggle",
            options=["toggle", "on", "off"])],
     _run_ptz_tracking,
     description=PTZ_NOTE + "; PTZOptics web API (autotrack&2/&3)"))
 
 register(Builtin(
     "ptz.exposure", "PTZ: Exposure", "🔆",
-    [Field("direction", "Direction", type="select", default="up",
+    [CAMERA_FIELD,
+     Field("direction", "Direction", type="select", default="up",
            options=["up", "down", "reset"]),
      Field("step", "Step", type="number", default=1,
            hint="VISCA ignores this; PTZOptics bright range is 0–14")],
@@ -664,7 +687,8 @@ register(Builtin(
 
 register(Builtin(
     "ptz.focus", "PTZ: Focus", "🔭",
-    [Field("mode", "Mode", type="select", default="auto",
+    [CAMERA_FIELD,
+     Field("mode", "Mode", type="select", default="auto",
            options=["auto", "manual", "stop"])],
     _run_ptz_focus, description=PTZ_NOTE))
 

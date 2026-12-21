@@ -460,8 +460,12 @@ class App:
                         service = (body or {}).get("service", "obs")
                         if service == "ptz":
                             from . import ptz as ptz_mod
-                            return self._json(ptz_mod.camera_for(
-                                rt.ptz_settings()).probe())
+                            settings = rt.ptz_camera((body or {}).get("camera") or 1)
+                            if not (settings.get("host") or "").strip():
+                                return self._json({
+                                    "ok": False, "protocol": settings.get("protocol"),
+                                    "error": "no address set for this camera"})
+                            return self._json(ptz_mod.camera_for(settings).probe())
                         from . import obs as obs_mod
                         cfg = rt.obs_settings()
                         try:

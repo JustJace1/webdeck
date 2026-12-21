@@ -237,24 +237,59 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertIn("Mic/Aux", body["sources"])
 
     def test_ptz_settings_roundtrip(self):
-        status, body = self.req("/api/settings", {"ptz": {
-            "host": "192.168.1.60", "port": 52381, "protocol": "visa-ip"}})
+        """Five cameras, in order, address + protocol + ports preserved."""
+        cameras = [
+            {"host": "192.168.1.61", "protocol": "visa-ip", "port": 52381},
+            {"host": "192.168.1.62", "protocol": "http", "port": 80, "web_port": 8080},
+            {"host": "192.168.1.63"},
+        ]
+        status, body = self.req("/api/settings", {"ptz": {"cameras": cameras}})
         self.assertEqual(status, 200, body)
-        self.assertEqual(body["ptz"]["host"], "192.168.1.60")
-        self.assertEqual(int(body["ptz"]["port"]), 52381)
-        self.assertEqual(body["ptz"]["protocol"], "visa-ip")
+        saved = body["ptz"]["cameras"]
+        self.assertEqual(len(saved), 3)
+        self.assertEqual(saved[0]["host"], "192.168.1.61")
+        self.assertEqual(saved[1]["protocol"], "http")
+        self.assertEqual(int(saved[1]["web_port"]), 8080)
+        self.assertEqual(saved[2]["protocol"], "visa-ip")     # default filled in
         status, body = self.req("/api/settings")
-        self.assertEqual(body["ptz"]["host"], "192.168.1.60")
+        self.assertEqual([c["host"] for c in body["ptz"]["cameras"]],
+                         ["192.168.1.61", "192.168.1.62", "192.168.1.63"])
 
-    def test_ptz_test_endpoint(self):
+    def test_ptz_camera_limit_is_five(self):
+        cameras = [{"host": f"10.0.0.{i}"} for i in range(1, 8)]
+        status, body = self.req("/api/settings", {"ptz": {"cameras": cameras}})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["ptz"]["cameras"]), 5)
+        self.assertEqual(body["ptz"]["cameras"][-1]["host"], "10.0.0.5")
+
+    def test_single_camera_payload_still_works(self):
+        """The old flat shape patches camera 1 rather than breaking."""
+        self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "10.0.0.1"}, {"host": "10.0.0.2"}]}})
+        status, body = self.req("/api/settings", {"ptz": {
+            "host": "10.9.9.9", "protocol": "http"}})
+        self.assertEqual(status, 200)
+        cams = body["ptz"]["cameras"]
+        self.assertEqual(cams[0]["host"], "10.9.9.9")
+        self.assertEqual(cams[0]["protocol"], "http")
+        self.assertEqual(cams[1]["host"], "10.0.0.2")
+
+    def test_ptz_test_endpoint_by_camera_number(self):
         from test_ptz import FakeHTTPCamera
         cam = FakeHTTPCamera()
         self.addCleanup(cam.close)
-        self.req("/api/settings", {"ptz": {"host": "127.0.0.1", "port": cam.port,
-                                           "protocol": "http"}})
-        status, body = self.req("/api/settings/test", {"service": "ptz"})
+        self.req("/api/settings", {"ptz": {"cameras": [
+            {"host": "127.0.0.1", "port": 9, "protocol": "http"},
+            {"host": "127.0.0.1", "port": cam.port, "protocol": "http"},
+        ]}})
+        status, body = self.req("/api/settings/test",
+                                {"service": "ptz", "camera": 2})
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"], body)
+        status, body = self.req("/api/settings/test",
+                                {"service": "ptz", "camera": 3})
+        self.assertFalse(body["ok"])
+        self.assertIn("no address", body["error"])
 
     def test_connection_test_reports_failure(self):
         self.req("/api/settings", {"obs": {"host": "127.0.0.1", "port": 9}})

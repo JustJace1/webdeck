@@ -146,8 +146,14 @@ OBS connection (host/port/password) lives in **one place**: the configurator's
 
 ## PTZ cameras (instead of the PTZOptics plugin)
 
-Camera address lives in **PTZ** in the configurator (one camera for the deck),
-and every key is just a verb: *PTZ: Preset 3*, *PTZ: Move left*, *PTZ: Zoom in*.
+**Up to five cameras**, each with its own address, protocol and ports, set up in
+**PTZ** in the configurator. Every PTZ key has a **Camera (1–5)** field, and each
+key is worth a small **CAM n** label (top-left of the key, still visible in kiosk
+mode) so you can tell at a glance which camera a row of keys drives.
+
+MEDIA: docs/shot-cameras.png
+
+Keys are single-purpose verbs: *PTZ: Preset 3*, *PTZ: Move left*, *PTZ: Zoom in*.
 
 Two transports, both built in:
 

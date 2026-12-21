@@ -382,6 +382,14 @@ body.kiosk .deck {
 body.kiosk .key { border-radius: 9px; }
 body.kiosk .key .badge,
 body.kiosk .key .gear { display: none; }
+/* the camera number is content, not chrome — keep it in kiosk mode */
+.key .badge.cam {
+  color: rgba(255,255,255,.85);
+  background: rgba(0,0,0,.45);
+  border-radius: 4px; padding: 2px 4px;
+  letter-spacing: .06em;
+}
+body.kiosk .key .badge.cam { display: block; }
 
 /* slim back affordance inside folders, so a dock can still get out */
 body.kiosk .crumb {

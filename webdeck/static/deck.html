@@ -182,7 +182,12 @@ function keyEl(k, i) {
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
   else if (k.icon) inner.push(`<div class="icon">${k.icon}</div>`);
   if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
-  if (!kiosk) {
+  const camNo = k.cam || ((k.kind === 'builtin' && (k.action || '').startsWith('ptz.'))
+    ? Math.max(1, Math.min(5, Number((k.settings || {}).camera) || 1)) : null);
+  if (camNo) {
+    // camera number, visible in kiosk mode too — it's how you tell the keys apart
+    inner.push(`<div class="badge cam">CAM ${esc(camNo)}</div>`);
+  } else if (!kiosk) {
     const badge = k.kind === 'plugin'
       ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
       : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';

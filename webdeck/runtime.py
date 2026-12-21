@@ -66,7 +66,9 @@ class Runtime:
             "version": 2,
             "settings": {
                 "obs": {"host": "127.0.0.1", "port": 4455, "password": ""},
-                "ptz": {"host": "", "port": "", "protocol": "visa-ip"},
+                "ptz": {"cameras": [
+                    {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80},
+                ]},
             },
             "decks": [{
                 "id": uuid.uuid4().hex[:8],
@@ -122,11 +124,7 @@ class Runtime:
         obs.setdefault("host", "127.0.0.1")
         obs.setdefault("port", 4455)
         obs.setdefault("password", "")
-        cam = settings.setdefault("ptz", {})
-        cam.setdefault("host", "")
-        cam.setdefault("port", "")
-        cam.setdefault("protocol", "visa-ip")
-        cam.setdefault("web_port", 80)
+        self._normalise_ptz(settings)
         decks = self.config.setdefault("decks", [])
         if not decks:
             self.config["decks"] = self._default_config()["decks"]
@@ -199,15 +197,65 @@ class Runtime:
     def obs_settings(self):
         return self.config.get("settings", {}).get("obs", {}) or {}
 
+    # -- PTZ cameras -----------------------------------------------------
+    @staticmethod
+    def _clean_camera(raw):
+        cam = {"host": "", "port": "", "protocol": "visa-ip", "web_port": 80}
+        if not isinstance(raw, dict):
+            return cam
+        cam["host"] = str(raw.get("host") or "").strip()
+        proto = str(raw.get("protocol") or "visa-ip").strip().lower()
+        cam["protocol"] = proto if proto in ("visa-ip", "http") else "visa-ip"
+        for field in ("port", "web_port"):
+            value = raw.get(field)
+            if value in (None, ""):
+                continue
+            try:
+                cam[field] = int(value)
+            except (TypeError, ValueError):
+                pass
+        return cam
+
+    def _normalise_ptz(self, settings):
+        """Cameras live in a list (max MAX_PTZ_CAMERAS); migrate the old shape."""
+        from .ptz import MAX_CAMERAS
+
+        ptz = settings.setdefault("ptz", {})
+        cameras = ptz.get("cameras")
+        if cameras is None:
+            legacy = {k: v for k, v in ptz.items() if k != "cameras"}
+            ptz.clear()
+            ptz["cameras"] = [legacy] if any(
+                v not in (None, "") for v in legacy.values()) else []
+            cameras = ptz["cameras"]
+        if not isinstance(cameras, list):
+            cameras = []
+        ptz["cameras"] = [self._clean_camera(c) for c in cameras][:MAX_CAMERAS]
+
     def ptz_settings(self):
         return self.config.get("settings", {}).get("ptz", {}) or {}
+
+    def ptz_cameras(self):
+        return list(self.ptz_settings().get("cameras") or [])
+
+    def ptz_camera(self, number=1):
+        """Camera by 1-based number; empty dict when that slot isn't set up."""
+        try:
+            n = int(number or 1)
+        except (TypeError, ValueError):
+            n = 1
+        cameras = self.ptz_cameras()
+        if 1 <= n <= len(cameras):
+            return dict(cameras[n - 1])
+        return {}
 
     def masked_settings(self):
         obs = dict(self.obs_settings())
         password = obs.pop("password", "") or ""
         obs["has_password"] = bool(password)
         obs["password"] = ""
-        return {"obs": obs, "ptz": dict(self.ptz_settings())}
+        return {"obs": obs,
+                "ptz": {"cameras": [dict(c) for c in self.ptz_cameras()]}}
 
     def update_global_settings(self, incoming):
         from . import obs as obs_mod
@@ -225,16 +273,29 @@ class Runtime:
             current["password"] = password
         ptz_in = (incoming or {}).get("ptz")
         if ptz_in is not None:
-            cam = dict(self.ptz_settings())
-            for field in ("host", "protocol"):
-                if ptz_in.get(field) not in (None, ""):
-                    cam[field] = str(ptz_in[field]).strip()
-            if ptz_in.get("port") not in (None, ""):
-                cam["port"] = int(ptz_in["port"])
-            if ptz_in.get("web_port") not in (None, ""):
-                cam["web_port"] = int(ptz_in["web_port"])
+            from .ptz import MAX_CAMERAS
+
+            if isinstance(ptz_in.get("cameras"), list):
+                cameras = [self._clean_camera(c) for c in ptz_in["cameras"]]
+            else:
+                # single-camera payload: patch camera 1 in place
+                cameras = [dict(c) for c in self.ptz_cameras()]
+                if not cameras:
+                    cameras = [self._clean_camera({})]
+                cam = dict(cameras[0])
+                for field in ("host", "protocol"):
+                    if ptz_in.get(field) not in (None, ""):
+                        cam[field] = str(ptz_in[field]).strip()
+                for field in ("port", "web_port"):
+                    if ptz_in.get(field) not in (None, ""):
+                        try:
+                            cam[field] = int(ptz_in[field])
+                        except (TypeError, ValueError):
+                            pass
+                cameras[0] = self._clean_camera(cam)
             with self.lock:
-                self.config.setdefault("settings", {})["ptz"] = cam
+                self.config.setdefault("settings", {})["ptz"] = {
+                    "cameras": cameras[:MAX_CAMERAS]}
         with self.lock:
             self.config.setdefault("settings", {})["obs"] = current
             self.save()
@@ -869,6 +930,12 @@ class Runtime:
             "last": inst.get("last", ""),
             "flash": inst.get("flash"),
         }
+        if (inst.get("kind") == "builtin"
+                and str(inst.get("action") or "").startswith("ptz.")):
+            try:
+                view["cam"] = int((inst.get("settings") or {}).get("camera") or 1)
+            except (TypeError, ValueError):
+                view["cam"] = 1
         if inst.get("kind") == "folder":
             view["keys"] = [self.key_view(k, i) if k else None
                             for i, k in enumerate(inst.get("keys") or [])]

@@ -390,7 +390,55 @@ class TestActions(unittest.TestCase):
         rt = self.R({"host": "", "port": "", "protocol": "visa-ip"})
         out = actions.get("ptz.home").run({}, rt, 0)
         self.assertEqual(out["flash"], "alert")
-        self.assertIn("no camera host", out["log"])
+        self.assertIn("camera 1 isn't set up", out["log"])
+        self.assertIn("Settings ▸ PTZ", out["log"])
+
+    # -- several cameras --------------------------------------------------
+    class MultiR:
+        def __init__(self, cameras):
+            self.cams = cameras
+
+        def ptz_camera(self, number=1):
+            return self.cams[number - 1] if 0 < number <= len(self.cams) else {}
+
+    def test_action_targets_the_chosen_camera(self):
+        from webdeck import actions
+        one, two = FakeHTTPCamera(), FakeHTTPCamera()
+        self.addCleanup(one.close); self.addCleanup(two.close)
+        rt = self.MultiR([
+            {"host": "127.0.0.1", "port": one.port, "protocol": "http"},
+            {"host": "127.0.0.1", "port": two.port, "protocol": "http"},
+        ])
+        out = actions.get("ptz.preset").run({"preset": 3, "camera": 2}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        deadline = time.time() + 3
+        while time.time() < deadline and not (one.paths or two.paths):
+            time.sleep(0.02)
+        self.assertEqual(one.paths, [], "camera 1 should not have been touched")
+        self.assertTrue(any("poscall&3" in p for p in two.paths), two.paths)
+
+    def test_unset_camera_number_fails_clearly(self):
+        from webdeck import actions
+        rt = self.MultiR([{"host": "127.0.0.1", "port": 9, "protocol": "http"}])
+        out = actions.get("ptz.home").run({"camera": 3}, rt, 0)
+        self.assertEqual(out["flash"], "alert")
+        self.assertIn("camera 3 isn't set up", out["log"])
+
+    def test_camera_number_is_clamped_to_five(self):
+        from webdeck import actions
+        one = FakeHTTPCamera()
+        self.addCleanup(one.close)
+        rt = self.MultiR([{"host": "127.0.0.1", "port": one.port, "protocol": "http"}])
+        out = actions.get("ptz.home").run({"camera": 99}, rt, 0)
+        self.assertEqual(out["flash"], "alert")
+        self.assertIn("camera 5", out["log"])
+
+    def test_every_ptz_action_has_a_camera_field(self):
+        from webdeck import actions
+        for action in ("ptz.preset", "ptz.preset.save", "ptz.home", "ptz.move",
+                       "ptz.zoom", "ptz.focus", "ptz.tracking", "ptz.exposure"):
+            fields = actions.get(action).to_json()["fields"]
+            self.assertEqual(fields[0]["name"], "camera", action)
 
     def test_tracking_action(self):
         fake = FakeHTTPCamera()
@@ -439,6 +487,14 @@ class TestActions(unittest.TestCase):
         rt.update_key_settings(deck_id, 0, [], 0, {"preset": 6})
         key = rt.deck(deck_id)["pages"][0]["keys"][0]
         self.assertEqual(key["title"], "P6")
+
+        # the state the browser gets carries the camera number for the label
+        rt.update_key_settings(deck_id, 0, [], 0, {"preset": 6, "camera": 3})
+        view = rt.key_view(rt.deck(deck_id)["pages"][0]["keys"][0])
+        self.assertEqual(view["cam"], 3)
+        rt.set_key(deck_id, 0, [], 1, {"kind": "builtin", "action": "label"})
+        plain = rt.key_view(rt.deck(deck_id)["pages"][0]["keys"][1])
+        self.assertNotIn("cam", plain)
 
 
 if __name__ == "__main__":

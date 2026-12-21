@@ -21,6 +21,7 @@ import urllib.request
 
 DEFAULT_PORT_VISCA = 52381
 DEFAULT_PORT_HTTP = 80
+MAX_CAMERAS = 5                    # cameras the settings panel exposes
 
 # VISCA payloads (Sony VISCA, what PTZOptics/Hikvision-style cameras speak)
 VISCA_PRESET_RECALL = bytes([0x81, 0x01, 0x04, 0x3F, 0x02, 0x00, 0xFF])
