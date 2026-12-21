@@ -44,6 +44,7 @@ class FakeOBS:
             "Main": {"Slides": (1, True), "Camera": (2, False)},
             "Gameplay": {"Slides": (1, True)},
         }
+        self.scene_item_sets = []
         self.requests = []
         self.clients = []
         self.server = ws.WSServer("127.0.0.1", port, self._on_conn)
@@ -139,16 +140,20 @@ class FakeOBS:
                 self.broadcast("SourceFilterEnableStateChanged",
                                {"sourceName": source, "filterName": name,
                                 "filterEnabled": enabled})
-            elif rtype == "ToggleSceneItem":
+            elif rtype == "SetSceneItemEnabled":
                 req = d.get("requestData") or {}
-                self.toggled = req
-                scene, source = req.get("sceneName"), req.get("sourceName")
+                scene = req.get("sceneName")
+                item_id = req.get("sceneItemId")
+                enabled = bool(req.get("sceneItemEnabled"))
                 items = self.items.setdefault(scene, {})
-                item_id, enabled = items.get(source, (1, False))
-                items[source] = (item_id, not enabled)
+                for name, (existing_id, _old) in list(items.items()):
+                    if existing_id == item_id:
+                        items[name] = (item_id, enabled)
+                self.scene_item_sets = getattr(self, "scene_item_sets", [])
+                self.scene_item_sets.append((scene, item_id, enabled))
                 self.broadcast("SceneItemEnableStateChanged",
                                {"sceneName": scene, "sceneItemId": item_id,
-                                "sceneItemEnabled": not enabled})
+                                "sceneItemEnabled": enabled})
             elif rtype == "GetSceneItemList":
                 scene = (d.get("requestData") or {}).get("sceneName")
                 data = {"sceneItems": [

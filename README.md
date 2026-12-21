@@ -167,10 +167,15 @@ MEDIA: docs/shot-church.png
 
 **Countdown keys** (`OBS: Scene + timer`, `OBS: Filter + timer`,
 `OBS: Source + timer`) switch, toggle or show/hide *and* start a timer in one
-press: the key shows `m:ss` and a bar filling the
-bottom edge. **Press it again to restart** — handy for "last five minutes" live
-counting. The timer lives on the server, so it keeps running if you reload the
-deck or open it on a phone, and it turns red at zero.
+press: the key shows `m:ss` and a bar filling the bottom edge. **Press it again to
+restart** — handy for "last five minutes" live counting. The timer lives on the
+server, so it keeps running if you reload the deck or open it on a phone, and it
+turns red at zero.
+
+The scene timer can also **do something when it ends** — *When it ends* →
+`back to the previous scene` (whatever was live when you pressed it, remembered
+across restarts) or `another scene` (picked from the OBS scene list). Default is
+`nothing`, which leaves the scene alone.
 
 ## PTZ cameras (instead of the PTZOptics plugin)
 

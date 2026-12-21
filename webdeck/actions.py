@@ -504,28 +504,31 @@ def _scene_for(runtime, cfg):
         return ""
 
 
-def _visibility_state(runtime, scene, source):
-    """True/False if OBS will tell us, otherwise None."""
+def _toggle_visibility(runtime, scene, source):
+    """Flip a source's visibility the way obs-websocket v5 actually allows.
+
+    There is no ToggleSceneItem in v5 — only SetSceneItemEnabled — so read the
+    item id and its current state, then set the opposite.
+    """
+    if not scene:
+        raise RuntimeError("no scene: set one on the key, or open a scene in OBS")
     try:
         found = _obs_call(runtime, "GetSceneItemId",
                           {"sceneName": scene, "sourceName": source}) or {}
-        item_id = found.get("sceneItemId")
-        if item_id is None:
-            return None
-        info = _obs_call(runtime, "GetSceneItemEnabled",
-                         {"sceneName": scene, "sceneItemId": item_id}) or {}
-        return bool(info.get("sceneItemEnabled"))
-    except Exception:                            # noqa: BLE001
-        return None
-
-
-def _toggle_visibility(runtime, scene, source):
-    shown = _visibility_state(runtime, scene, source)
-    _obs_call(runtime, "ToggleSceneItem", {"sceneName": scene, "sourceName": source})
-    if shown is not None:
-        _obs_live(runtime, visible={scene: {source: not shown}})
-        return not shown
-    return None
+    except Exception as exc:                     # noqa: BLE001
+        raise RuntimeError(
+            f"OBS has no source {source!r} in scene {scene!r} ({exc})") from exc
+    item_id = found.get("sceneItemId")
+    if item_id is None:
+        raise RuntimeError(f"OBS has no source {source!r} in scene {scene!r}")
+    info = _obs_call(runtime, "GetSceneItemEnabled",
+                     {"sceneName": scene, "sceneItemId": item_id}) or {}
+    shown = not bool(info.get("sceneItemEnabled"))
+    _obs_call(runtime, "SetSceneItemEnabled",
+              {"sceneName": scene, "sceneItemId": item_id,
+               "sceneItemEnabled": shown})
+    _obs_live(runtime, visible={scene: {source: shown}})
+    return shown
 
 
 def _run_visibility(cfg, runtime, key):
@@ -597,17 +600,56 @@ def _run_filter_toggle(cfg, runtime, key):
         return _obs_error(exc)
 
 
+def _scene_switcher(runtime, scene):
+    """A callback that puts a scene live when a countdown ends."""
+    def fire():
+        _obs_call(runtime, "SetCurrentProgramScene", {"sceneName": scene})
+        _obs_live(runtime, scene=scene)
+    return fire
+
+
 def _run_scene_timer(cfg, runtime, key):
     """Switch scene and (re)start the countdown on this key."""
     scene = (cfg.get("scene") or "").strip()
     if not scene:
         return {"flash": "alert", "log": "no scene selected"}
     try:
+        # what's live now, so "go back" has somewhere to go on restart too
+        previous = None
+        timers = getattr(runtime, "timers", {})
+        if isinstance(timers, dict):
+            previous = (timers.get(key) or {}).get("previous")
+        if previous is None:
+            state = getattr(runtime, "obs_state", None)
+            if state is not None:
+                try:
+                    previous = (state() or {}).get("scene")
+                except Exception:                # noqa: BLE001
+                    previous = None
+
         _obs_call(runtime, "SetCurrentProgramScene", {"sceneName": scene})
         _obs_live(runtime, scene=scene)
-        _start_timer(runtime, key, cfg)
+
+        then = (cfg.get("then") or "nothing").strip()
+        target = None
+        if then == "previous":
+            target = previous
+        elif then == "another":
+            target = (cfg.get("then_scene") or "").strip()
+        on_end = (_scene_switcher(runtime, target)
+                  if target and target != scene else None)
+
+        seconds = _timer_seconds(cfg)
+        start = getattr(runtime, "start_timer", None)
+        if start is not None:
+            try:
+                start(key, seconds, on_end=on_end, meta={"previous": previous})
+            except TypeError:                    # older runtime: no callbacks
+                start(key, seconds)
+        tail = {"nothing": "", "previous": f" · back to {previous or '—'}",
+                "another": f" · then {target or '—'}"}.get(then, "")
         return {"title": scene[:12], "flash": "ok",
-                "log": f"OBS scene → {scene} · {_mmss(_timer_seconds(cfg))} left"}
+                "log": f"OBS scene → {scene} · {_mmss(seconds)}{tail}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
 
@@ -640,6 +682,12 @@ OBS_FILTER_FIELD = Field("filter", "Filter", type="select", options_source="obs.
 TIMER_MINUTES = Field("minutes", "Countdown minutes", type="number", default=5)
 TIMER_SECONDS = Field("seconds", "Countdown seconds", type="number", default=0,
                       hint="press the key again to restart")
+SCENE_THEN = Field("then", "When it ends", type="select", default="nothing",
+                   options=["nothing", "previous", "another"],
+                   hint="nothing · back to the previous scene · another scene")
+SCENE_THEN_TARGET = Field("then_scene", "…switch to", type="select",
+                          options_source="obs.scenes", refreshable=True,
+                          hint="used by 'another'")
 
 OBS_ACTIONS = [
     ("obs.record.toggle", "OBS: Record toggle", "⏺", _run_record_toggle, []),
@@ -652,7 +700,8 @@ OBS_ACTIONS = [
     ("obs.virtualcam.toggle", "OBS: Virtual camera", "📷", _run_virtualcam, []),
     ("obs.scene.set", "OBS: Scene", "🎬", _run_scene, [OBS_SCENE_FIELD]),
     ("obs.scene.timer", "OBS: Scene + timer", "⏱", _run_scene_timer,
-     [OBS_SCENE_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
+     [OBS_SCENE_FIELD, TIMER_MINUTES, TIMER_SECONDS, SCENE_THEN,
+      SCENE_THEN_TARGET]),
     ("obs.source.filter.toggle", "OBS: Filter toggle", "🎨", _run_filter_toggle,
      [OBS_SOURCE_FIELD, OBS_FILTER_FIELD]),
     ("obs.source.filter.timer", "OBS: Filter + timer", "⏳", _run_filter_timer,

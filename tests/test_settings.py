@@ -90,9 +90,12 @@ class TestSplitActions(unittest.TestCase):
     def test_mute_and_visibility(self):
         actions.get("obs.source.mute.toggle").run({"source": "Mic/Aux"}, self.rt, 0)
         self.assertEqual(self.fake.muted, "Mic/Aux")
-        actions.get("obs.source.visibility.toggle").run(
-            {"source": "Mic/Aux", "scene": "Main"}, self.rt, 0)
-        self.assertEqual(self.fake.toggled, {"sceneName": "Main", "sourceName": "Mic/Aux"})
+        out = actions.get("obs.source.visibility.toggle").run(
+            {"source": "Slides", "scene": "Main"}, self.rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        # obs-websocket v5 has no ToggleSceneItem: the action reads the item and
+        # sets the opposite state explicitly
+        self.assertEqual(self.fake.scene_item_sets[-1], ("Main", 1, False))
 
     def test_actions_report_unreachable_obs(self):
         rt = StubRuntime({"host": "127.0.0.1", "port": 9, "password": ""})

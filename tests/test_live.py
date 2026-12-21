@@ -318,11 +318,73 @@ class TestTimedActions(LiveCase):
         self.assertEqual(self.fake.items["Main"]["Camera"][1], False)
         self.assertGreater(self.view(3)["timer"]["remaining"], 43)
 
-    def test_plain_source_key_works_without_item_queries(self):
+    def test_source_toggle_uses_set_scene_item_enabled(self):
+        out = actions.get("obs.source.visibility.toggle").run(
+            {"scene": "Main", "source": "Slides"}, self.rt, "k")
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertEqual(self.fake.scene_item_sets[-1], ("Main", 1, False))
+        self.assertEqual(self.fake.items["Main"]["Slides"][1], False)
+        self.assertIn("hidden", out["log"])
+
+    def test_unknown_source_says_so_instead_of_failing_silently(self):
         out = actions.get("obs.source.visibility.toggle").run(
             {"scene": "Main", "source": "NoSuchSource"}, self.rt, "k")
-        # OBS refuses the item lookup; the toggle request is still attempted
-        self.assertIn(out["flash"], ("ok", "alert"))
+        self.assertEqual(out["flash"], "alert")
+        self.assertIn("no source", out["log"])
+        self.assertIn("NoSuchSource", out["log"])
+
+    def test_scene_timer_can_go_back_to_the_previous_scene(self):
+        self.fake.scene = "Camera"          # what's live before the press
+        self.rt.obs_apply({"connected": True, "scene": "Camera"})
+        self.key(0, action="obs.scene.timer",
+                 settings={"scene": "Slides", "minutes": 0, "seconds": 1,
+                           "then": "previous"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        out = actions.get("obs.scene.timer").run(
+            {"scene": "Slides", "minutes": 0, "seconds": 1, "then": "previous"},
+            self.rt, inst["id"])
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("back to Camera", out["log"])
+        self.assertEqual(self.fake.scene, "Slides")
+        self.assertTrue(wait_for(lambda: self.fake.scene == "Camera", timeout=5),
+                        self.fake.scene)
+        self.assertEqual(self.rt.obs_state()["scene"], "Camera")
+
+    def test_scene_timer_can_switch_to_another_scene(self):
+        self.key(0, action="obs.scene.timer",
+                 settings={"scene": "Slides", "minutes": 0, "seconds": 1,
+                           "then": "another", "then_scene": "Gameplay"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        actions.get("obs.scene.timer").run(
+            {"scene": "Slides", "minutes": 0, "seconds": 1, "then": "another",
+             "then_scene": "Gameplay"}, self.rt, inst["id"])
+        self.assertEqual(self.fake.scene, "Slides")
+        self.assertTrue(wait_for(lambda: self.fake.scene == "Gameplay", timeout=5),
+                        self.fake.scene)
+
+    def test_scene_timer_leaves_the_scene_alone_by_default(self):
+        self.key(0, action="obs.scene.timer",
+                 settings={"scene": "Slides", "minutes": 0, "seconds": 1})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        actions.get("obs.scene.timer").run(
+            {"scene": "Slides", "minutes": 0, "seconds": 1}, self.rt, inst["id"])
+        time.sleep(2.2)
+        self.assertEqual(self.fake.scene, "Slides")
+        self.assertIsNone(self.rt.timers[inst["id"]].get("on_end"))
+
+    def test_restarting_keeps_the_original_previous_scene(self):
+        self.fake.scene = "Camera"
+        self.rt.obs_apply({"connected": True, "scene": "Camera"})
+        self.key(0, action="obs.scene.timer",
+                 settings={"scene": "Slides", "minutes": 0, "seconds": 30,
+                           "then": "previous"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        settings = {"scene": "Slides", "minutes": 0, "seconds": 30,
+                    "then": "previous"}
+        actions.get("obs.scene.timer").run(settings, self.rt, inst["id"])
+        # second press happens while Slides is live; "previous" must stay Camera
+        actions.get("obs.scene.timer").run(settings, self.rt, inst["id"])
+        self.assertEqual(self.rt.timers[inst["id"]]["previous"], "Camera")
 
     def test_missing_inputs_are_refused(self):
         out = actions.get("obs.source.filter.toggle").run(

@@ -278,14 +278,21 @@ class Runtime:
         if was:
             self.notify()
 
-    def start_timer(self, instance_id, seconds):
-        """(Re)start the countdown shown on a key. Pressing again restarts it."""
+    def start_timer(self, instance_id, seconds, on_end=None, meta=None):
+        """(Re)start the countdown shown on a key. Pressing again restarts it.
+
+        ``on_end`` runs once, in the background, when the countdown reaches zero;
+        ``meta`` rides along so an action can remember what to do (e.g. which
+        scene to go back to) without holding the runtime open.
+        """
         if not instance_id:
             return
         seconds = max(1, int(seconds))
+        entry = {"ends": time.time() + seconds, "total": seconds,
+                 "on_end": on_end, "fired": False}
+        entry.update(meta or {})
         with self.lock:
-            self.timers[instance_id] = {"ends": time.time() + seconds,
-                                        "total": seconds}
+            self.timers[instance_id] = entry
         self._ensure_ticker()
         self.notify()
 
@@ -312,6 +319,7 @@ class Runtime:
         last_second = {}
         while True:
             time.sleep(0.25)
+            due = []
             with self.lock:
                 live = {k: v for k, v in self.timers.items()
                         if v["ends"] > time.time() - 5}
@@ -319,13 +327,28 @@ class Runtime:
                     self._timer_thread = None
                     return
                 changed = False
+                now = time.time()
                 for key_id, entry in live.items():
-                    second = int(max(0, entry["ends"] - time.time()))
+                    second = int(max(0, entry["ends"] - now))
                     if last_second.get(key_id) != second:
                         last_second[key_id] = second
                         changed = True
-            if changed:
+                    if (now >= entry["ends"] and not entry.get("fired")
+                            and entry.get("on_end")):
+                        entry["fired"] = True
+                        due.append(entry["on_end"])
+            for callback in due:
+                threading.Thread(target=self._run_timer_end,
+                                 args=(callback,), daemon=True).start()
+            if changed or due:
                 self.notify()
+
+    @staticmethod
+    def _run_timer_end(callback):
+        try:
+            callback()
+        except Exception:                        # noqa: BLE001
+            pass
 
     def ptz_cameras(self):
         return list(self.ptz_settings().get("cameras") or [])
