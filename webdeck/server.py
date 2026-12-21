@@ -445,6 +445,11 @@ class App:
                                                      body.get("index"),
                                                      body.get("steps") or [])
                         return self._json(inst or {})
+                    if path == "/api/key/move":
+                        rt.move_key(body.get("deck"), body.get("page", 0),
+                                    body.get("path") or [],
+                                    body.get("from"), body.get("to"))
+                        return self._json({"ok": True})
                     if path == "/api/key/delete":
                         rt.remove_key(body.get("deck"), body.get("page", 0),
                                       body.get("path") or [], body.get("index"))

@@ -17,6 +17,13 @@
   }
   .key { cursor: pointer; }
   .key.selected { box-shadow: 0 0 0 1.5px var(--accent); }
+  .key[draggable="true"] { cursor: grab; }
+  .key[draggable="true"]:active { cursor: grabbing; }
+  .key.dragging { opacity: .4; transform: scale(.96); }
+  .key.drop {
+    outline: 2px dashed var(--accent); outline-offset: 2px;
+    background: rgba(124, 122, 247, .12);
+  }
   iframe.pi {
     width: 100%; height: 56vh; border: 1px solid var(--line);
     border-radius: var(--r-2); background: #fff;
@@ -79,6 +86,8 @@ let catalog = { builtins: [], plugins: [] };
 let pickerMode = null;       // {kind:'key'|'step', index}
 let pendingSteps = null;     // working copy while editing a multi-action
 let multiIndex = null;       // key index whose multi-action is being edited
+let dragFrom = null;         // index being dragged between keys
+let suppressClick = false;   // swallows the click that ends a drag
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -218,13 +227,53 @@ function findInDeck(id) {
   return null;
 }
 
+/* drag a key onto another key to swap them, or onto an empty slot to move it */
+function dragHandlers(el, i) {
+  el.dataset.index = i;
+  el.draggable = true;
+  el.addEventListener('dragstart', (ev) => {
+    dragFrom = i;
+    suppressClick = true;
+    el.classList.add('dragging');
+    ev.dataTransfer.effectAllowed = 'move';
+    try { ev.dataTransfer.setData('text/plain', String(i)); } catch (_) {}
+  });
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+    dragFrom = null;
+    setTimeout(() => { suppressClick = false; }, 60);
+  });
+  el.addEventListener('dragover', (ev) => {
+    if (dragFrom === null || dragFrom === i) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'move';
+    el.classList.add('drop');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop'));
+  el.addEventListener('drop', async (ev) => {
+    ev.preventDefault();
+    el.classList.remove('drop');
+    const raw = ev.dataTransfer.getData('text/plain');
+    const from = raw === '' || raw === null ? dragFrom : Number(raw);
+    if (from === null || !Number.isFinite(from) || from === i) return;
+    try {
+      await api('/api/key/move', { deck: deckId, page, path, from, to: i });
+      const had = keysAt()[i];
+      await loadDeck();
+      toast(had ? `swapped ${from + 1} ↔ ${i + 1}` : `moved to key ${i + 1}`);
+    } catch (e) { toast('move failed: ' + e.message); }
+  });
+}
+
 function tile(k, i) {
   const el = document.createElement('div');
   el.className = 'key';
+  dragHandlers(el, i);
   if (!k) {
     el.classList.add('empty');
+    el.draggable = false;              // empty slots are targets only
     el.innerHTML = '<div class="plus">+</div>';
-    el.onclick = () => openPicker(i);
+    el.onclick = () => { if (!suppressClick) openPicker(i); };
     return el;
   }
   const meta = actionMeta(k.kind === 'builtin' ? { kind: 'builtin', action: k.action } : k);
@@ -239,7 +288,8 @@ function tile(k, i) {
   inner.push(`<div class="badge">${esc(badge)}</div>`);
   inner.push('<div class="gear">⚙</div>');
   el.innerHTML = inner.join('');
-  el.onclick = () => openEditor(i, k);
+  el.title = 'click to edit · drag onto another key to move it';
+  el.onclick = () => { if (!suppressClick) openEditor(i, k); };
   return el;
 }
 

@@ -154,6 +154,72 @@ class TestKeys(DeckCase):
         self.assertEqual(status, 200)
         self.assertEqual(inst["title"], "Changed")
 
+    def test_move_key_swaps_two_slots(self):
+        deck = self.new_deck("Move1")
+        self.call("/api/key", {"deck": deck["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "A"}}})
+        self.call("/api/key", {"deck": deck["id"], "index": 1,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "B"}}})
+        status, body = self.call("/api/key/move", {
+            "deck": deck["id"], "index": 0, "from": 0, "to": 1})
+        self.assertEqual(status, 200, body)
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        keys = cfg["pages"][0]["keys"]
+        self.assertEqual(keys[0]["title"], "B")
+        self.assertEqual(keys[1]["title"], "A")
+
+    def test_move_key_to_empty_slot_and_back(self):
+        deck = self.new_deck("Move2")
+        self.call("/api/key", {"deck": deck["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "only"}}})
+        self.call("/api/key/move", {"deck": deck["id"], "from": 0, "to": 7})
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        keys = cfg["pages"][0]["keys"]
+        self.assertIsNone(keys[0])
+        self.assertEqual(keys[7]["title"], "only")
+        # and back again
+        self.call("/api/key/move", {"deck": deck["id"], "from": 7, "to": 0})
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        self.assertEqual(cfg["pages"][0]["keys"][0]["title"], "only")
+        self.assertIsNone(cfg["pages"][0]["keys"][7])
+
+    def test_move_key_inside_a_folder(self):
+        deck = self.new_deck("Move3")
+        status, folder = self.call("/api/key", {
+            "deck": deck["id"], "index": 3,
+            "spec": {"kind": "folder", "name": "F"}})
+        self.assertEqual(status, 200, folder)
+        fid = folder["id"]
+        self.call("/api/key", {"deck": deck["id"], "path": [fid], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "inner"}}})
+        self.call("/api/key/move", {"deck": deck["id"], "path": [fid],
+                                    "from": 0, "to": 5})
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        inner = cfg["pages"][0]["keys"][3]["keys"]
+        self.assertIsNone(inner[0])
+        self.assertEqual(inner[5]["title"], "inner")
+
+    def test_move_key_rejects_out_of_range(self):
+        deck = self.new_deck("Move4")
+        status, body = self.call("/api/key/move", {
+            "deck": deck["id"], "from": 0, "to": 99})
+        self.assertGreaterEqual(status, 400)
+
+    def test_move_key_to_itself_is_a_noop(self):
+        deck = self.new_deck("Move5")
+        self.call("/api/key", {"deck": deck["id"], "index": 2,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "same"}}})
+        status, _ = self.call("/api/key/move", {"deck": deck["id"],
+                                                "from": 2, "to": 2})
+        self.assertEqual(status, 200)
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        self.assertEqual(cfg["pages"][0]["keys"][2]["title"], "same")
+
     def test_delete_key(self):
         deck = self.new_deck("Keys3")
         self.call("/api/key", {"deck": deck["id"], "index": 1,

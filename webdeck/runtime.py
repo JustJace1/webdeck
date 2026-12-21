@@ -470,6 +470,23 @@ class Runtime:
             self._send_plugin(inst, "willDisappear", self._appear_payload(inst))
         self.notify()
 
+    def move_key(self, deck_id, page_index, path, src, dst):
+        """Swap two slots of the current page/folder.
+
+        Dragging a key onto another key swaps them; dragging onto an empty slot
+        leaves the empty slot behind, which is what "move" should do.
+        """
+        src, dst = int(src), int(dst)
+        if src == dst:
+            return
+        with self.lock:
+            _deck, keys = self._keys_at(deck_id, page_index, path)
+            if not (0 <= src < len(keys) and 0 <= dst < len(keys)):
+                raise IndexError("key out of range")
+            keys[src], keys[dst] = keys[dst], keys[src]
+            self.save()
+        self.notify()
+
     def update_key_settings(self, deck_id, page_index, path, index, settings):
         with self.lock:
             _deck, keys = self._keys_at(deck_id, page_index, path)
