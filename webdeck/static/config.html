@@ -608,6 +608,7 @@ async function appendClipboardButtons(index) {
 async function editorBuiltin(index, inst, remove, meta) {
   const b = builtinMeta(inst.action);
   const fields = (b && b.fields) || [];
+  const settings = inst.settings || {};      // used below when fetching options
   const dyn = {};
   for (const f of fields) {
     if (f.options_source) {
@@ -617,7 +618,6 @@ async function editorBuiltin(index, inst, remove, meta) {
       catch (e) { dyn[f.name] = { options: [], error: String(e.message || e) }; }
     }
   }
-  const settings = inst.settings || {};
   const html = fields.map(f => fieldHtml(f, settings[f.name], dyn[f.name])).join('')
     || '<p class="meta">This action has no settings.</p>';
 
