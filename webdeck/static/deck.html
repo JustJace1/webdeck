@@ -178,11 +178,26 @@ function keyEl(k, i) {
   }
   el.title = [k.name, k.last].filter(Boolean).join(' — ');
 
+  if (k.active) el.classList.add('active');       // live scene / enabled filter
+  if (k.muted) el.classList.add('muted');
+  if (k.obs_connected === false) el.classList.add('offline');
+
   const inner = [];
   const label = k.title || (k.image ? '' : (k.name || ''));
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
   else if (k.icon) inner.push(`<div class="icon">${k.icon}</div>`);
   if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
+  if (k.subtitle) {
+    inner.push(`<div class="sub ${k.muted ? 'bad' : 'good'}">${esc(k.subtitle)}</div>`);
+  }
+  if (k.timer) {
+    const left = Math.max(0, Math.round(k.timer.remaining));
+    const mm = Math.floor(left / 60);
+    const ss = String(left % 60).padStart(2, '0');
+    const pct = Math.max(0, Math.min(100, k.timer.pct));
+    inner.push(`<div class="time">${mm}:${ss}</div>`);
+    inner.push(`<div class="keybar${left <= 0 ? ' done' : ''}"><i style="width:${pct}%"></i></div>`);
+  }
   const camNo = k.cam || ((k.kind === 'builtin' && (k.action || '').startsWith('ptz.'))
     ? Math.max(1, Math.min(5, Number((k.settings || {}).camera) || 1)) : null);
   if (camNo) {

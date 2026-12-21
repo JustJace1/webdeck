@@ -54,6 +54,11 @@ class Runtime:
         self.lock = threading.RLock()
         self.pis: dict[str, object] = {}          # instance id -> PI websocket
         self.clipboard = None                     # copied key, for paste
+        # live OBS picture, filled in by observe.OBSMonitor
+        self.obs_live = {"connected": False, "scene": None,
+                         "muted": {}, "filters": {}}
+        self.timers = {}                          # instance id -> countdown
+        self._timer_thread = None
         self.log: list[str] = []
         self.config = self._default_config()
         self.load()
@@ -236,6 +241,88 @@ class Runtime:
     def ptz_settings(self):
         return self.config.get("settings", {}).get("ptz", {}) or {}
 
+    # ------------------------------------------------------------------
+    # live OBS state + countdown timers
+    # ------------------------------------------------------------------
+    def obs_state(self):
+        with self.lock:
+            return {"connected": self.obs_live["connected"],
+                    "scene": self.obs_live["scene"],
+                    "muted": dict(self.obs_live["muted"]),
+                    "filters": {k: dict(v) for k, v in self.obs_live["filters"].items()}}
+
+    def obs_apply(self, changes):
+        """Merge a live update from OBS and repaint the decks."""
+        if not changes:
+            return
+        with self.lock:
+            if changes.get("connected") is not None:
+                self.obs_live["connected"] = bool(changes["connected"])
+            if changes.get("scene") is not None:
+                self.obs_live["scene"] = changes["scene"]
+            for name, state in (changes.get("muted") or {}).items():
+                self.obs_live["muted"][name] = bool(state)
+            for source, filters in (changes.get("filters") or {}).items():
+                self.obs_live["filters"].setdefault(source, {}).update(
+                    {k: bool(v) for k, v in (filters or {}).items()})
+        self.notify()
+
+    def obs_offline(self):
+        with self.lock:
+            was = self.obs_live["connected"]
+            self.obs_live["connected"] = False
+        if was:
+            self.notify()
+
+    def start_timer(self, instance_id, seconds):
+        """(Re)start the countdown shown on a key. Pressing again restarts it."""
+        if not instance_id:
+            return
+        seconds = max(1, int(seconds))
+        with self.lock:
+            self.timers[instance_id] = {"ends": time.time() + seconds,
+                                        "total": seconds}
+        self._ensure_ticker()
+        self.notify()
+
+    def clear_timer(self, instance_id):
+        self.timers.pop(instance_id, None)
+
+    def timer_view(self, instance_id):
+        entry = self.timers.get(instance_id)
+        if not entry:
+            return None
+        remaining = max(0.0, entry["ends"] - time.time())
+        total = entry["total"] or 1
+        return {"remaining": round(remaining, 1), "total": total,
+                "pct": round(100.0 * remaining / total, 1)}
+
+    def _ensure_ticker(self):
+        if self._timer_thread and self._timer_thread.is_alive():
+            return
+        self._timer_thread = threading.Thread(target=self._tick_timers,
+                                              name="timers", daemon=True)
+        self._timer_thread.start()
+
+    def _tick_timers(self):
+        last_second = {}
+        while True:
+            time.sleep(0.25)
+            with self.lock:
+                live = {k: v for k, v in self.timers.items()
+                        if v["ends"] > time.time() - 5}
+                if not live:
+                    self._timer_thread = None
+                    return
+                changed = False
+                for key_id, entry in live.items():
+                    second = int(max(0, entry["ends"] - time.time()))
+                    if last_second.get(key_id) != second:
+                        last_second[key_id] = second
+                        changed = True
+            if changed:
+                self.notify()
+
     def ptz_cameras(self):
         return list(self.ptz_settings().get("cameras") or [])
 
@@ -306,7 +393,7 @@ class Runtime:
         self.notify()
         return self.masked_settings()
 
-    def obs_options(self, source):
+    def obs_options(self, source, target=""):
         from . import obs as obs_mod
         cfg = self.obs_settings()
         host = cfg.get("host") or "127.0.0.1"
@@ -317,6 +404,10 @@ class Runtime:
                 return {"options": obs_mod.list_scenes(host, port, password)}
             if source == "obs.sources":
                 return {"options": obs_mod.list_sources(host, port, password)}
+            if source == "obs.filters":
+                if not target:
+                    return {"options": [], "error": "pick a source first"}
+                return {"options": obs_mod.list_filters(host, port, password, target)}
             return {"options": [], "error": f"unknown option source {source}"}
         except Exception as exc:                 # noqa: BLE001
             return {"options": [], "error": f"OBS unreachable: {exc}"}
@@ -531,6 +622,8 @@ class Runtime:
             inst = keys[int(index)]
             keys[int(index)] = None
             self.save()
+        if inst:
+            self.timers.pop(inst.get("id"), None)
         if inst and inst.get("kind") == "plugin":
             self._send_plugin(inst, "willDisappear", self._appear_payload(inst))
         self.notify()
@@ -672,6 +765,12 @@ class Runtime:
             return (settings.get("scene") or "scene")[:12]
         if bi.id == "obs":
             return settings.get("command", "obs")[:10]
+        if bi.id == "obs.source.mute.toggle":
+            return (settings.get("source") or "mute")[:14]
+        if bi.id in ("obs.source.filter.toggle", "obs.source.filter.timer"):
+            return (settings.get("filter") or "filter")[:14]
+        if bi.id in ("obs.scene.set", "obs.scene.timer"):
+            return (settings.get("scene") or "scene")[:14]
         if bi.id.startswith("ptz."):
             if bi.id in ("ptz.preset", "ptz.preset.save"):
                 return f"P{settings.get('preset', '')}"
@@ -690,6 +789,40 @@ class Runtime:
         if bi.id == "app":
             return os.path.splitext(os.path.basename(settings.get("app", "")))[0][:10]
         return settings.get("title") or ""
+
+    def _obs_bits(self, view, inst):
+        """Whatever the key needs to show about OBS right now."""
+        action = str(inst.get("action") or "")
+        if inst.get("kind") != "builtin" or not action.startswith("obs."):
+            return
+        settings = inst.get("settings") or {}
+        live = self.obs_live
+        view["obs_connected"] = bool(live["connected"])
+
+        if action in ("obs.scene.set", "obs.scene.timer"):
+            wanted = settings.get("scene")
+            view["active"] = bool(wanted) and wanted == live["scene"]
+        elif action == "obs.source.mute.toggle":
+            name = settings.get("source")
+            if name:
+                view["title"] = str(name)[:14]
+                muted = live["muted"].get(name)
+                if muted is not None:
+                    view["muted"] = bool(muted)
+                    view["subtitle"] = "muted" if muted else "live"
+        elif action in ("obs.source.filter.toggle", "obs.source.filter.timer"):
+            source, name = settings.get("source"), settings.get("filter")
+            if name:
+                view["title"] = str(name)[:14]
+            if source and name:
+                enabled = (live["filters"].get(source) or {}).get(name)
+                if enabled is not None:
+                    view["active"] = bool(enabled)
+                    view["subtitle"] = "on" if enabled else "off"
+
+        timer = self.timer_view(inst.get("id"))
+        if timer:
+            view["timer"] = timer
 
     def _session(self, inst):
         sess = self.manager.session(inst["plugin"])
@@ -999,6 +1132,7 @@ class Runtime:
             "last": inst.get("last", ""),
             "flash": inst.get("flash"),
         }
+        self._obs_bits(view, inst)
         if (inst.get("kind") == "builtin"
                 and str(inst.get("action") or "").startswith("ptz.")):
             try:

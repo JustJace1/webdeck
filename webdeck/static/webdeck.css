@@ -227,6 +227,44 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
   position: absolute; top: 4px; right: 6px; font-size: 10px; color: rgba(255,255,255,.4);
   opacity: 0; transition: opacity var(--fast) var(--ease);
 }
+
+/* --- live state: live scene / enabled filter / muted input --------------- */
+.key.active {
+  border-color: #4b49c9;
+  box-shadow: inset 0 0 0 1px rgba(124,122,247,.75),
+              0 0 18px -6px rgba(124,122,247,.55);
+  background-color: rgba(124,122,247,.10);
+}
+.key.muted { opacity: .78; }
+.key.muted .title { color: #9d9da6; }
+.key.offline { border-color: #3a2b2b; }
+
+.key .sub {
+  margin-top: 3px;
+  font: 500 calc(clamp(7px, var(--key) * .075, 9px))/1 var(--sans);
+  letter-spacing: .12em; text-transform: uppercase;
+  color: var(--ink-mute);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.key .sub.good { color: var(--ok); }
+.key .sub.bad { color: var(--alert); }
+
+.key .time {
+  margin-top: 4px;
+  font: 500 clamp(9px, calc(var(--key) * .11), 12px)/1 var(--mono);
+  color: var(--ink-dim); letter-spacing: .02em;
+}
+
+/* the glanceable bar along the bottom edge */
+.key .keybar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+  background: rgba(255,255,255,.10); border-radius: 0 0 11px 11px; overflow: hidden;
+}
+.key .keybar i {
+  display: block; height: 100%; background: var(--accent);
+  transition: width .3s linear;
+}
+.key .keybar.done i { background: var(--alert); }
 .key:hover .gear { opacity: 1; }
 
 /* ---- page furniture ----------------------------------------------------- */

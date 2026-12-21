@@ -125,7 +125,10 @@ ids it found — send me that and the mapping gets adjusted.
 | **OBS: Save replay** | flush the replay buffer |
 | **OBS: Virtual camera** | toggle virtual cam |
 | **OBS: Scene** | switch program scene (dropdown from OBS) |
-| **OBS: Mute source** | toggle mute on a source (dropdown from OBS) |
+| **OBS: Mute source** | toggle mute on a source (dropdown from OBS) — the key shows the input's name and `live`/`muted` |
+| **OBS: Scene + timer** | switch scene **and** start a countdown on the key |
+| **OBS: Filter toggle** | enable/disable a filter on a source |
+| **OBS: Filter + timer** | toggle a filter **and** start a countdown |
 | **OBS: Toggle source** | show/hide a source in a scene |
 | **PTZ: Preset / Save preset** | recall or store a camera preset — no plugin needed |
 | **PTZ: Home** | send the camera home |
@@ -143,6 +146,27 @@ ids it found — send me that and the mapping gets adjusted.
 OBS connection (host/port/password) lives in **one place**: the configurator's
 **OBS** button. The password is never sent back to the browser — the field says
 “stored — leave blank to keep”, and there's a *clear stored password* checkbox.
+
+## Live OBS state and countdowns
+
+The deck subscribes to obs-websocket events, so keys show what OBS is actually
+doing instead of what you last pressed:
+
+- **Scene keys** light up while that scene is live (a scene key and a timed key
+  for the same scene both light).
+- **Mute keys** show the input's name with `live` or `muted` underneath, and dim
+  while muted.
+- **Filter keys** show the filter's name with `on`/`off` and light up while it's
+  enabled.
+- Keys dim with a rust border when OBS isn't reachable.
+
+MEDIA: docs/shot-church.png
+
+**Countdown keys** (`OBS: Scene + timer`, `OBS: Filter + timer`) switch, toggle,
+*and* start a timer in one press: the key shows `m:ss` and a bar filling the
+bottom edge. **Press it again to restart** — handy for "last five minutes" live
+counting. The timer lives on the server, so it keeps running if you reload the
+deck or open it on a phone, and it turns red at zero.
 
 ## PTZ cameras (instead of the PTZOptics plugin)
 

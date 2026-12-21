@@ -611,7 +611,9 @@ async function editorBuiltin(index, inst, remove, meta) {
   const dyn = {};
   for (const f of fields) {
     if (f.options_source) {
-      try { dyn[f.name] = await api('/api/options?source=' + encodeURIComponent(f.options_source)); }
+      const extra = f.options_source === 'obs.filters'
+        ? '&input=' + encodeURIComponent(settings.source || '') : '';
+      try { dyn[f.name] = await api('/api/options?source=' + encodeURIComponent(f.options_source) + extra); }
       catch (e) { dyn[f.name] = { options: [], error: String(e.message || e) }; }
     }
   }

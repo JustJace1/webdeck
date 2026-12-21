@@ -34,11 +34,26 @@ class FakeOBS:
         self.recording = False
         self.streaming = False
         self.scene = "Main"
+        self.mutes = {"Mic/Aux": False, "Desktop Audio": True}
+        self.filters = {
+            "Mic/Aux": {"Noise Gate": True, "Compressor": False},
+            "Desktop Audio": {"Limiter": False},
+        }
         self.requests = []
         self.clients = []
         self.server = ws.WSServer("127.0.0.1", port, self._on_conn)
         self.port = self.server.address()[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def broadcast(self, event_type, event_data):
+        """Push an obs-websocket Event (op 5) to every connected client."""
+        for conn in list(self.clients):
+            try:
+                conn.send_json({"op": 5, "d": {"eventType": event_type,
+                                               "eventIntent": 1,
+                                               "eventData": event_data}})
+            except Exception:                     # noqa: BLE001
+                pass
 
     def _on_conn(self, conn):
         self.clients.append(conn)
@@ -83,6 +98,8 @@ class FakeOBS:
                 data = {"currentProgramSceneName": self.scene}
             elif rtype == "SetCurrentProgramScene":
                 self.scene = (d.get("requestData") or {}).get("sceneName", self.scene)
+                self.broadcast("CurrentProgramSceneChanged",
+                               {"sceneName": self.scene})
             elif rtype == "GetVersion":
                 data = {"obsVersion": "30.1.2", "obsWebSocketVersion": "5.4.2"}
             elif rtype == "GetSceneList":
@@ -92,7 +109,31 @@ class FakeOBS:
                 data = {"inputs": [{"inputName": "Mic/Aux", "inputKind": "wasapi_input_capture"},
                                    {"inputName": "Desktop Audio", "inputKind": "wasapi_output_capture"}]}
             elif rtype == "ToggleInputMute":
-                self.muted = (d.get("requestData") or {}).get("inputName")
+                name = (d.get("requestData") or {}).get("inputName")
+                self.muted = name
+                self.mutes[name] = not self.mutes.get(name, False)
+                self.broadcast("SourceMuteStateChanged",
+                               {"sourceName": name,
+                                "sourceMuted": self.mutes[name]})
+            elif rtype == "GetInputMute":
+                name = (d.get("requestData") or {}).get("inputName")
+                data = {"inputMuted": bool(self.mutes.get(name))}
+            elif rtype == "GetSourceFilterList":
+                name = (d.get("requestData") or {}).get("sourceName")
+                data = {"filters": [
+                    {"filterName": f, "filterEnabled": bool(v),
+                     "filterKind": "noise_gate_filter"}
+                    for f, v in (self.filters.get(name) or {}).items()]}
+            elif rtype == "SetSourceFilterEnabled":
+                req = d.get("requestData") or {}
+                source, name = req.get("sourceName"), req.get("filterName")
+                enabled = bool(req.get("filterEnabled"))
+                self.filters.setdefault(source, {})[name] = enabled
+                self.filter_sets = getattr(self, "filter_sets", [])
+                self.filter_sets.append((source, name, enabled))
+                self.broadcast("SourceFilterEnableStateChanged",
+                               {"sourceName": source, "filterName": name,
+                                "filterEnabled": enabled})
             elif rtype == "ToggleSceneItem":
                 self.toggled = d.get("requestData")
             elif rtype in ("SaveReplayBuffer", "ToggleVirtualCam"):

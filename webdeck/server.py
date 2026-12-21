@@ -23,7 +23,7 @@ import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import importer, plugins, ws
+from . import actions, importer, observe, plugins, ws
 from .runtime import Runtime
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -103,7 +103,8 @@ def cookie_token(headers) -> str:
 
 class App:
     def __init__(self, host="127.0.0.1", port=8090, ws_port=None,
-                 config_path=None, plugin_dirs=(), quiet=False, token=None):
+                 config_path=None, plugin_dirs=(), quiet=False, token=None,
+                 watch_obs=True):
         self.host = host
         self.token = (token if token is not None
                       else os.environ.get("WEBDECK_TOKEN", "") or "").strip()
@@ -117,6 +118,8 @@ class App:
         self.runtime = Runtime(self.config_path, self.manager, on_change=self.broadcast)
         self.ui_clients: set = set()
         self.ui_lock = threading.Lock()
+        self.watch_obs = watch_obs
+        self.obs_monitor = observe.OBSMonitor(self.runtime)
 
         self.ws_server = ws.WSServer(host, self.ws_port, self._on_ws_connection)
         self.http = None
@@ -124,6 +127,8 @@ class App:
     # -- lifecycle --------------------------------------------------------
     def start(self):
         self.ws_port = self.ws_server.address()[1]
+        if self.watch_obs:
+            self.obs_monitor.start()
         threading.Thread(target=self.ws_server.serve_forever, daemon=True).start()
         self.http = ThreadingHTTPServer((self.host, self.port), self._handler())
         self.http.daemon_threads = True
@@ -131,6 +136,10 @@ class App:
         return self
 
     def stop(self):
+        try:
+            self.obs_monitor.stop()
+        except Exception:                        # noqa: BLE001
+            pass
         try:
             self.manager.stop_all()
         finally:
@@ -370,7 +379,8 @@ class App:
                     return self._json(app.runtime.masked_settings())
                 if path.startswith("/api/options"):
                     source = query.get("source", [""])[0]
-                    return self._json(app.runtime.obs_options(source))
+                    target = query.get("input", [""])[0]
+                    return self._json(app.runtime.obs_options(source, target))
                 if path.startswith("/api/deck/"):
                     deck_id = path.split("/")[-1]
                     return self._json(app.runtime.deck_config(deck_id))

@@ -95,11 +95,28 @@ def list_sources(host="127.0.0.1", port=4455, password=""):
     return info.get("sources") or []
 
 
+def list_filters(host, port, password, source=""):
+    """Filter names on one source, for the key editor's dropdown."""
+    if not source:
+        return []
+    client = client_for(host, port, password)
+    try:
+        listing = client.request("GetSourceFilterList",
+                                 {"sourceName": source}) or {}
+    except OBSError:
+        return []
+    return [f.get("filterName") for f in (listing.get("filters") or [])
+            if f.get("filterName")]
+
+
 class OBSClient:
-    def __init__(self, host="127.0.0.1", port=4455, password="", timeout=5.0):
+    def __init__(self, host="127.0.0.1", port=4455, password="***", timeout=5.0,
+                 event_subscriptions=0):
         self.url = f"ws://{host}:{port}"
         self.password = password or ""
         self.timeout = timeout
+        # obs-websocket v5 EventSubscription flags: Scenes 4 | Inputs 8 | Filters 32
+        self.event_subscriptions = event_subscriptions
         self.client: WSClient | None = None
         self._cond = threading.Condition()
         self._responses: dict[str, dict] = {}
@@ -162,7 +179,8 @@ class OBSClient:
         d = msg.get("d") or {}
         if op == 0:                                     # Hello
             auth = d.get("authentication")
-            identify = {"rpcVersion": 1, "eventSubscriptions": 0}
+            identify = {"rpcVersion": 1,
+                        "eventSubscriptions": self.event_subscriptions}
             if auth:
                 if not self.password:
                     with self._cond:

@@ -355,6 +355,43 @@ def _obs_error(exc):
     return {"flash": "alert", "log": f"OBS: {exc}"}
 
 
+def _obs_live(runtime, **changes):
+    """Tell the runtime what we just did, so keys light up without waiting."""
+    apply = getattr(runtime, "obs_apply", None)
+    if apply:
+        try:
+            apply(dict(changes, connected=True))
+        except Exception:                        # noqa: BLE001
+            pass
+
+
+def _timer_seconds(cfg):
+    try:
+        minutes = int(cfg.get("minutes") or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    try:
+        seconds = int(cfg.get("seconds") or 0)
+    except (TypeError, ValueError):
+        seconds = 0
+    return max(1, minutes * 60 + seconds)
+
+
+def _start_timer(runtime, key, cfg):
+    start = getattr(runtime, "start_timer", None)
+    if start is None:
+        return
+    try:
+        start(key, _timer_seconds(cfg))
+    except Exception:                            # noqa: BLE001
+        pass
+
+
+def _mmss(total_seconds):
+    total_seconds = max(0, int(total_seconds))
+    return f"{total_seconds // 60}:{total_seconds % 60:02d}"
+
+
 def _run_record_toggle(cfg, runtime, key):
     try:
         st = _obs_status(runtime)
@@ -432,6 +469,7 @@ def _run_scene(cfg, runtime, key):
                                          "configure this key"}
     try:
         _obs_call(runtime, "SetCurrentProgramScene", {"sceneName": scene})
+        _obs_live(runtime, scene=scene)
         return {"title": scene[:12], "flash": "ok", "log": f"OBS scene → {scene}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
@@ -443,7 +481,15 @@ def _run_mute(cfg, runtime, key):
         return {"flash": "alert", "log": "no source selected"}
     try:
         _obs_call(runtime, "ToggleInputMute", {"inputName": source})
-        return {"flash": "ok", "log": f"OBS muted/unmuted {source}"}
+        muted = None
+        try:                                     # instant feedback, then events confirm
+            info = _obs_call(runtime, "GetInputMute", {"inputName": source}) or {}
+            muted = bool(info.get("inputMuted"))
+            _obs_live(runtime, muted={source: muted})
+        except Exception:                        # noqa: BLE001
+            pass
+        state = "" if muted is None else (" — muted" if muted else " — live")
+        return {"flash": "ok", "log": f"OBS {source} toggled{state}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
 
@@ -464,12 +510,89 @@ def _run_visibility(cfg, runtime, key):
         return _obs_error(exc)
 
 
+def _filter_enabled(runtime, source, name):
+    """What the camera... er, OBS thinks the filter's state is right now."""
+    getter = getattr(runtime, "obs_state", None)
+    if getter:
+        try:
+            known = (getter()["filters"].get(source) or {}).get(name)
+            if known is not None:
+                return bool(known)
+        except Exception:                        # noqa: BLE001
+            pass
+    listing = _obs_call(runtime, "GetSourceFilterList",
+                        {"sourceName": source}) or {}
+    for entry in listing.get("filters") or []:
+        if entry.get("filterName") == name:
+            return bool(entry.get("filterEnabled"))
+    return False
+
+
+def _toggle_filter(runtime, source, name):
+    enabled = not _filter_enabled(runtime, source, name)
+    _obs_call(runtime, "SetSourceFilterEnabled",
+              {"sourceName": source, "filterName": name,
+               "filterEnabled": enabled})
+    _obs_live(runtime, filters={source: {name: enabled}})
+    return enabled
+
+
+def _run_filter_toggle(cfg, runtime, key):
+    source = (cfg.get("source") or "").strip()
+    name = (cfg.get("filter") or "").strip()
+    if not source or not name:
+        return {"flash": "alert", "log": "pick a source and a filter"}
+    try:
+        enabled = _toggle_filter(runtime, source, name)
+        return {"title": name[:12], "flash": "ok",
+                "log": f"OBS filter {name} {'on' if enabled else 'off'}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_scene_timer(cfg, runtime, key):
+    """Switch scene and (re)start the countdown on this key."""
+    scene = (cfg.get("scene") or "").strip()
+    if not scene:
+        return {"flash": "alert", "log": "no scene selected"}
+    try:
+        _obs_call(runtime, "SetCurrentProgramScene", {"sceneName": scene})
+        _obs_live(runtime, scene=scene)
+        _start_timer(runtime, key, cfg)
+        return {"title": scene[:12], "flash": "ok",
+                "log": f"OBS scene → {scene} · {_mmss(_timer_seconds(cfg))} left"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_filter_timer(cfg, runtime, key):
+    """Toggle a filter and (re)start the countdown on this key."""
+    source = (cfg.get("source") or "").strip()
+    name = (cfg.get("filter") or "").strip()
+    if not source or not name:
+        return {"flash": "alert", "log": "pick a source and a filter"}
+    try:
+        enabled = _toggle_filter(runtime, source, name)
+        _start_timer(runtime, key, cfg)
+        return {"title": name[:12], "flash": "ok",
+                "log": f"OBS filter {name} {'on' if enabled else 'off'}"
+                       f" · {_mmss(_timer_seconds(cfg))}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
 OBS_SCENE_FIELD = Field("scene", "Scene", type="select", options_source="obs.scenes",
                         refreshable=True,
                         hint="List comes from OBS — if it's empty, check Settings")
 OBS_SOURCE_FIELD = Field("source", "Source", type="select", options_source="obs.sources",
                          refreshable=True,
                          hint="Inputs and sources from OBS")
+OBS_FILTER_FIELD = Field("filter", "Filter", type="select", options_source="obs.filters",
+                         refreshable=True,
+                         hint="Filters on the source above")
+TIMER_MINUTES = Field("minutes", "Countdown minutes", type="number", default=5)
+TIMER_SECONDS = Field("seconds", "Countdown seconds", type="number", default=0,
+                      hint="press the key again to restart")
 
 OBS_ACTIONS = [
     ("obs.record.toggle", "OBS: Record toggle", "⏺", _run_record_toggle, []),
@@ -481,6 +604,12 @@ OBS_ACTIONS = [
     ("obs.replay.save", "OBS: Save replay", "💾", _run_replay, []),
     ("obs.virtualcam.toggle", "OBS: Virtual camera", "📷", _run_virtualcam, []),
     ("obs.scene.set", "OBS: Scene", "🎬", _run_scene, [OBS_SCENE_FIELD]),
+    ("obs.scene.timer", "OBS: Scene + timer", "⏱", _run_scene_timer,
+     [OBS_SCENE_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
+    ("obs.source.filter.toggle", "OBS: Filter toggle", "🎨", _run_filter_toggle,
+     [OBS_SOURCE_FIELD, OBS_FILTER_FIELD]),
+    ("obs.source.filter.timer", "OBS: Filter + timer", "⏳", _run_filter_timer,
+     [OBS_SOURCE_FIELD, OBS_FILTER_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
     ("obs.source.mute.toggle", "OBS: Mute source", "🔇", _run_mute, [OBS_SOURCE_FIELD]),
     ("obs.source.visibility.toggle", "OBS: Toggle source", "👁", _run_visibility,
      [OBS_SCENE_FIELD, OBS_SOURCE_FIELD]),
