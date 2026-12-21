@@ -349,6 +349,8 @@ def cmd_snapshot(args):
         return 1
 
     print(f"\nUse this path: {working[0]['path']}")
+    print("(probed with GET — some cameras answer 404 to a HEAD request, so "
+          "`curl -I` can say 404 while the still works fine)")
     if args.save:
         runtime = Runtime(args.config or os.path.expanduser("~/.webdeck/profiles.json"),
                           PluginManager(lambda: 1, extra_dirs=[]))

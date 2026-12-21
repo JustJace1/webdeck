@@ -463,12 +463,13 @@ def probe_snapshots(host, port=80, user="", password="", timeout=2.5, paths=None
         url = f"http://{host}:{port}{path}"
         try:
             with camera._open(url) as resp:
-                data = resp.read(4096)          # streams never end; sniff the top
+                data = resp.read(262144)        # streams never end; sniff the top
                 ctype = resp.headers.get("Content-Type", "") or "?"
                 multipart = "multipart" in ctype
                 ok = data[:2] == b"\xff\xd8" or ("image" in ctype and not multipart)
+                declared = resp.headers.get("Content-Length")
                 results.append({"path": path, "ok": ok, "status": resp.status,
-                                "type": ctype, "bytes": len(data),
+                                "type": ctype, "bytes": int(declared or len(data)),
                                 "stream": multipart})
         except urllib.error.HTTPError as exc:
             results.append({"path": path, "ok": False, "status": exc.code,
