@@ -58,14 +58,25 @@ class FakeVisca:
 class FakeHTTPCamera:
     """HTTP server that records the CGI paths PTZOptics cameras receive."""
 
-    def __init__(self):
+    def __init__(self, imageattr="bright=7\r\ncontrast=8\r\nsaturation=8",
+                 fail_ptzctrl=False):
         self.paths = []
+        self.imageattr = imageattr
+        self.fail_ptzctrl = fail_ptzctrl
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
                 outer.paths.append(self.path)
-                body = b"ok" if "ptzctrl" in self.path else b"Detect=1"
+                if outer.fail_ptzctrl and "ptzctrl" in self.path:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if "get_imageattr" in self.path:
+                    body = outer.imageattr.encode()
+                else:
+                    body = b"ok"
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -220,6 +231,121 @@ class TestHTTPCamera(unittest.TestCase):
         self.assertEqual(info["status"], 200)
 
 
+class TestExposureAndTracking(unittest.TestCase):
+    def setUp(self):
+        ptz._bright_cache.clear()
+        ptz._bright_at.clear()
+        ptz._track_cache.clear()
+
+    # -- VISCA ------------------------------------------------------------
+    def test_visca_exposure_steps(self):
+        fake = FakeVisca()
+        self.addCleanup(fake.close)
+        cam = ptz.Camera("127.0.0.1", fake.port, "visa-ip", timeout=0.5)
+        cam.exposure_comp("up")
+        cam.exposure_comp("down")
+        cam.exposure_comp("reset")
+        deadline = time.time() + 3
+        while time.time() < deadline and len(fake.frames) < 3:
+            time.sleep(0.01)
+        up, down, reset = fake.payloads()[:3]
+        self.assertEqual(up, bytes([0x81, 0x01, 0x04, 0x0E, 0x02, 0xFF]))
+        self.assertEqual(down, bytes([0x81, 0x01, 0x04, 0x0E, 0x03, 0xFF]))
+        self.assertEqual(reset, bytes([0x81, 0x01, 0x04, 0x0E, 0x00, 0xFF]))
+
+    def test_visca_rejects_bad_direction(self):
+        fake = FakeVisca()
+        self.addCleanup(fake.close)
+        cam = ptz.Camera("127.0.0.1", fake.port, "visa-ip", timeout=0.5)
+        with self.assertRaises(ptz.PTZError):
+            cam.exposure_comp("sideways")
+
+    # -- HTTP -------------------------------------------------------------
+    def camera(self, **kw):
+        fake = FakeHTTPCamera(**kw)
+        self.addCleanup(fake.close)
+        return fake, ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+
+    def wait(self, fake, n=1):
+        deadline = time.time() + 3
+        while time.time() < deadline and len(fake.paths) < n:
+            time.sleep(0.02)
+        return fake.paths
+
+    def test_http_exposure_reads_then_writes(self):
+        fake, cam = self.camera(imageattr="bright=7")
+        res = cam.exposure_comp("up")
+        self.assertEqual(res["level"], 8)
+        paths = self.wait(fake, 2)
+        self.assertTrue(any("get_imageattr" in p for p in paths), paths)
+        self.assertTrue(any("post_image_value&bright&8" in p for p in paths), paths)
+
+    def test_http_exposure_uses_cache_between_presses(self):
+        fake, cam = self.camera(imageattr="bright=7")
+        cam.exposure_comp("down")          # 6
+        cam.exposure_comp("down")          # 5 (cache, not 6 again)
+        posts = [p for p in self.wait(fake, 4) if "post_image_value" in p]
+        self.assertTrue(any(p.endswith("bright&6") for p in posts), posts)
+        self.assertTrue(any(p.endswith("bright&5") for p in posts), posts)
+
+    def test_http_exposure_clamps(self):
+        fake, cam = self.camera(imageattr="bright=14")
+        self.assertEqual(cam.exposure_comp("up")["level"], 14)
+        fake2, cam2 = self.camera(imageattr="bright=0")
+        self.assertEqual(cam2.exposure_comp("down")["level"], 0)
+
+    def test_http_exposure_step_size(self):
+        fake, cam = self.camera(imageattr="bright=7")
+        self.assertEqual(cam.exposure_comp("up", step=3)["level"], 10)
+
+    def test_http_exposure_reset(self):
+        fake, cam = self.camera(imageattr="bright=1")
+        self.assertEqual(cam.exposure_comp("reset")["level"], 7)
+        self.assertTrue(any("post_image_value&bright&7" in p for p in self.wait(fake, 1)))
+
+    def test_http_exposure_without_readable_attr_still_moves(self):
+        fake, cam = self.camera(imageattr="nothing useful here")
+        res = cam.exposure_comp("up")
+        self.assertEqual(res["level"], 8)          # falls back to the midpoint
+
+    # -- auto tracking ----------------------------------------------------
+    def test_autotrack_on_and_off(self):
+        fake, cam = self.camera()
+        self.assertEqual(cam.autotrack("on")["mode"], "on")
+        self.assertEqual(cam.autotrack("off")["mode"], "off")
+        paths = self.wait(fake, 2)
+        self.assertTrue(any("ptzctrl.cgi?post_image_value&autotrack&2" in p for p in paths), paths)
+        self.assertTrue(any("ptzctrl.cgi?post_image_value&autotrack&3" in p for p in paths), paths)
+
+    def test_autotrack_toggle_flips(self):
+        fake, cam = self.camera()
+        self.assertEqual(cam.autotrack("toggle")["mode"], "on")
+        self.assertEqual(cam.autotrack("toggle")["mode"], "off")
+        self.assertEqual(cam.autotrack("toggle")["mode"], "on")
+
+    def test_autotrack_falls_back_to_param_cgi(self):
+        fake, cam = self.camera(fail_ptzctrl=True)
+        self.assertEqual(cam.autotrack("on")["mode"], "on")
+        paths = self.wait(fake, 2)
+        self.assertTrue(any("ptzctrl.cgi" in p for p in paths), paths)
+        self.assertTrue(any("param.cgi?post_image_value&autotrack&2" in p for p in paths), paths)
+
+    def test_autotrack_reports_failure(self):
+        fake, cam = self.camera(fail_ptzctrl=True)
+        # make the param.cgi fallback fail too
+        fake.fail_ptzctrl = True
+        cam2 = ptz.Camera("127.0.0.1", 1, "http", timeout=0.4)   # nothing there
+        with self.assertRaises(ptz.PTZError):
+            cam2.autotrack("on")
+
+    def test_autotrack_uses_web_port_when_moving_over_visca(self):
+        fake, _ = self.camera()
+        cam = ptz.Camera("127.0.0.1", 52381, "visa-ip", timeout=2,
+                         web_port=fake.port)
+        cam.autotrack("on")
+        self.assertTrue(any("autotrack&2" in p for p in self.wait(fake, 1)))
+
+
 class TestActions(unittest.TestCase):
     """The built-in actions wired to a runtime's global PTZ settings."""
 
@@ -265,6 +391,32 @@ class TestActions(unittest.TestCase):
         out = actions.get("ptz.home").run({}, rt, 0)
         self.assertEqual(out["flash"], "alert")
         self.assertIn("no camera host", out["log"])
+
+    def test_tracking_action(self):
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        ptz._track_cache.clear()
+        from webdeck import actions
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.tracking").run({"mode": "on"}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertEqual(out["title"], "TRACK on")
+        self.assertIn("auto tracking on", out["log"])
+
+    def test_exposure_action(self):
+        fake = FakeHTTPCamera(imageattr="bright=7")
+        self.addCleanup(fake.close)
+        ptz._bright_cache.clear()
+        ptz._bright_at.clear()
+        from webdeck import actions
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.exposure").run({"direction": "up"}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertEqual(out["title"], "exp +")
+        self.assertIn("→ 8", out["log"])
+        out = actions.get("ptz.exposure").run({"direction": "down"}, rt, 0)
+        self.assertEqual(out["title"], "exp −")
+        self.assertIn("→ 7", out["log"])
 
     def test_titles(self):
         from webdeck import actions

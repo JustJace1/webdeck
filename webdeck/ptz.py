@@ -11,6 +11,7 @@ Everything is stdlib: a UDP socket and urllib.
 
 from __future__ import annotations
 
+import re
 import socket
 import struct
 import threading
@@ -32,6 +33,21 @@ VISCA_FOCUS_MANUAL = bytes([0x81, 0x01, 0x04, 0x38, 0x03, 0xFF])
 VISCA_FOCUS_STOP = bytes([0x81, 0x01, 0x04, 0x08, 0x00, 0xFF])
 VISCA_ZOOM_STOP_ALT = VISCA_ZOOM_STOP
 VISCA_INQUIRY_PANTILT = bytes([0x81, 0x09, 0x06, 0x12, 0xFF])
+# exposure compensation: press-and-hold style step commands
+VISCA_EXP_UP = bytes([0x81, 0x01, 0x04, 0x0E, 0x02, 0xFF])
+VISCA_EXP_DOWN = bytes([0x81, 0x01, 0x04, 0x0E, 0x03, 0xFF])
+VISCA_EXP_RESET = bytes([0x81, 0x01, 0x04, 0x0E, 0x00, 0xFF])
+
+# PTZOptics image values (documented range for `bright`)
+BRIGHT_MIN, BRIGHT_MAX = 0, 14
+BRIGHT_DEFAULT = 7
+
+# last known brightness per endpoint, so "up" twice really means +2 over HTTP
+_bright_cache = {}
+_bright_at = {}
+BRIGHT_CACHE_SECONDS = 30.0
+# last auto-tracking state per endpoint, for the toggle key
+_track_cache = {}
 
 PAN_DIR = {"left": 0x01, "right": 0x02, "stop": 0x03}
 TILT_DIR = {"up": 0x01, "down": 0x02, "stop": 0x03}
@@ -61,8 +77,9 @@ class Camera:
     """One camera endpoint. Cheap to build; sockets are per send."""
 
     def __init__(self, host="192.168.1.100", port=None, protocol="visa-ip",
-                 timeout=1.0):
+                 timeout=1.0, web_port=None):
         self.host = (host or "").strip()
+        self.web_port = int(web_port) if web_port else None
         self.protocol = (protocol or "visa-ip").strip().lower()
         if self.protocol not in ("visa-ip", "http"):
             self.protocol = "visa-ip"
@@ -114,6 +131,29 @@ class Camera:
                 return body
         except (urllib.error.URLError, OSError) as exc:
             raise PTZError(f"HTTP CGI failed: {exc}") from exc
+
+    def _query(self, base, query):
+        """GET base?query, returning the body as text (raises PTZError)."""
+        if not self.host:
+            raise PTZError("no camera host configured")
+        url = f"http://{self.host}:{self.security_port()}{base}?{query}"
+        try:
+            with urllib.request.urlopen(url, timeout=self.timeout) as resp:
+                body = resp.read(4096)
+                self.last_reply = body
+                return body.decode("utf-8", "replace")
+        except (urllib.error.URLError, OSError) as exc:
+            raise PTZError(f"HTTP CGI failed: {exc}") from exc
+
+    def security_port(self):
+        """Port for the camera's web API (HTTP CGI).
+
+        Movement may be configured for VISCA-over-IP on 52381, but auto-tracking
+        and image values only exist on the camera's web UI.
+        """
+        if self.protocol == "http":
+            return self.port
+        return int(self.web_port or 80)
 
     # -- vocabulary ------------------------------------------------------
     def preset_recall(self, number):
@@ -184,6 +224,96 @@ class Camera:
             return self._send_visca(VISCA_FOCUS_MANUAL)
         return self._send_visca(VISCA_FOCUS_STOP)
 
+    # -- auto tracking (PTZOptics web API) -------------------------------
+    def autotrack(self, mode="toggle"):
+        """Turn the camera's auto-tracking on or off.
+
+        Documented on the camera's web API only (PTZOptics Move series):
+        ``post_image_value&autotrack&2`` on, ``&3`` off. Tried on ptzctrl.cgi
+        first, then param.cgi, because firmware differs between models.
+        """
+        mode = (mode or "toggle").strip().lower()
+        key = (self.host, self.security_port())
+        if mode == "toggle":
+            mode = "off" if _track_cache.get(key) else "on"
+        if mode not in ("on", "off"):
+            raise PTZError(f"unknown tracking mode {mode}")
+        value = 2 if mode == "on" else 3
+        last_error = None
+        reply = None
+        for base in ("/cgi-bin/ptzctrl.cgi", "/cgi-bin/param.cgi"):
+            try:
+                reply = self._query(base, f"post_image_value&autotrack&{value}")
+                last_error = None
+                break
+            except PTZError as exc:
+                last_error = exc
+        if last_error is not None:
+            raise PTZError(f"auto tracking failed: {last_error}")
+        _track_cache[key] = (mode == "on")
+        return {"mode": mode, "reply": (reply or "").strip()[:120]}
+
+    # -- exposure compensation -------------------------------------------
+    def exposure_comp(self, direction="up", step=1):
+        """Nudge exposure compensation up or down (or reset it).
+
+        VISCA has first-class step commands (0E 02 / 0E 03 / 0E 00). PTZOptics'
+        web API only exposes the absolute brightness level 0–14, so over HTTP we
+        read the current value, move it, and write it back.
+        """
+        direction = (direction or "up").strip().lower()
+        if self.protocol == "visa-ip":
+            payload = {"up": VISCA_EXP_UP, "down": VISCA_EXP_DOWN,
+                       "reset": VISCA_EXP_RESET}.get(direction)
+            if payload is None:
+                raise PTZError(f"unknown exposure direction {direction}")
+            self._send_visca(payload)
+            return {"direction": direction}
+
+        key = (self.host, self.security_port())
+        if direction == "reset":
+            level = BRIGHT_DEFAULT
+        elif direction in ("up", "down"):
+            current = self._brightness(key)
+            if current is None:
+                current = BRIGHT_DEFAULT
+            delta = abs(int(step or 1))
+            if direction == "down":
+                delta = -delta
+            level = _clamp(current + delta, BRIGHT_MIN, BRIGHT_MAX)
+        else:
+            raise PTZError(f"unknown exposure direction {direction}")
+        self._query("/cgi-bin/param.cgi", f"post_image_value&bright&{level}")
+        self._remember_bright(key, level)
+        return {"direction": direction, "level": level, "min": BRIGHT_MIN,
+                "max": BRIGHT_MAX}
+
+    def _brightness(self, key):
+        """Current `bright` level.
+
+        A value we set ourselves is authoritative for a short while: cameras
+        can be slow to reflect a new level in ``get_imageattr``, and a stale read
+        would make two "down" presses both land on the same step.
+        """
+        cached = _bright_cache.get(key)
+        if cached is not None and time.time() - _bright_at.get(key, 0) < BRIGHT_CACHE_SECONDS:
+            return cached
+        try:
+            body = self._query("/cgi-bin/param.cgi", "get_imageattr")
+        except PTZError:
+            return cached
+        match = re.search(r"bright\s*[=:]\s*(\d+)", body, re.I)
+        if match:
+            value = _clamp(match.group(1), BRIGHT_MIN, BRIGHT_MAX)
+            self._remember_bright(key, value)
+            return value
+        return cached
+
+    @staticmethod
+    def _remember_bright(key, value):
+        _bright_cache[key] = value
+        _bright_at[key] = time.time()
+
     def nudge(self, direction, pan_speed=8, tilt_speed=8, duration_ms=400,
               stopper=None):
         """Start moving, then stop after duration_ms (in the background)."""
@@ -246,4 +376,5 @@ def camera_for(settings):
     return Camera(host=settings.get("host") or "",
                   port=settings.get("port") or None,
                   protocol=settings.get("protocol") or "visa-ip",
-                  timeout=float(settings.get("timeout") or 1.0))
+                  timeout=float(settings.get("timeout") or 1.0),
+                  web_port=settings.get("web_port") or None)

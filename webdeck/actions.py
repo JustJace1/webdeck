@@ -623,6 +623,45 @@ register(Builtin(
      Field("duration", "Zoom for (ms)", type="number", default=400)],
     _run_ptz_zoom, description=PTZ_NOTE))
 
+def _run_ptz_tracking(cfg, runtime, key):
+    try:
+        mode = cfg.get("mode") or "toggle"
+        res = ptz_camera(runtime).autotrack(mode)
+        return {"flash": "ok", "title": "TRACK " + ("on" if res["mode"] == "on" else "off"),
+                "log": f"PTZ auto tracking {res['mode']}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_exposure(cfg, runtime, key):
+    try:
+        direction = cfg.get("direction") or "up"
+        res = ptz_camera(runtime).exposure_comp(direction, step=cfg.get("step") or 1)
+        label = {"up": "exp +", "down": "exp −", "reset": "exp 0"}.get(direction, "exp")
+        log = f"PTZ {label}"
+        if res.get("level") is not None:
+            log += f" → {res['level']} ({res['min']}–{res['max']})"
+        return {"flash": "ok", "title": label, "log": log}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+register(Builtin(
+    "ptz.tracking", "PTZ: Auto tracking", "👁",
+    [Field("mode", "Mode", type="select", default="toggle",
+           options=["toggle", "on", "off"])],
+    _run_ptz_tracking,
+    description=PTZ_NOTE + "; PTZOptics web API (autotrack&2/&3)"))
+
+register(Builtin(
+    "ptz.exposure", "PTZ: Exposure", "🔆",
+    [Field("direction", "Direction", type="select", default="up",
+           options=["up", "down", "reset"]),
+     Field("step", "Step", type="number", default=1,
+           hint="VISCA ignores this; PTZOptics bright range is 0–14")],
+    _run_ptz_exposure,
+    description=PTZ_NOTE + "; VISCA 0E 02/03/00, or the bright level over HTTP"))
+
 register(Builtin(
     "ptz.focus", "PTZ: Focus", "🔭",
     [Field("mode", "Mode", type="select", default="auto",

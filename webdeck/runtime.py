@@ -126,6 +126,7 @@ class Runtime:
         cam.setdefault("host", "")
         cam.setdefault("port", "")
         cam.setdefault("protocol", "visa-ip")
+        cam.setdefault("web_port", 80)
         decks = self.config.setdefault("decks", [])
         if not decks:
             self.config["decks"] = self._default_config()["decks"]
@@ -230,6 +231,8 @@ class Runtime:
                     cam[field] = str(ptz_in[field]).strip()
             if ptz_in.get("port") not in (None, ""):
                 cam["port"] = int(ptz_in["port"])
+            if ptz_in.get("web_port") not in (None, ""):
+                cam["web_port"] = int(ptz_in["web_port"])
             with self.lock:
                 self.config.setdefault("settings", {})["ptz"] = cam
         with self.lock:
@@ -557,6 +560,11 @@ class Runtime:
                 return "zoom " + str(settings.get("direction", "in"))
             if bi.id == "ptz.focus":
                 return "focus " + str(settings.get("mode", "auto"))
+            if bi.id == "ptz.tracking":
+                return "TRACK " + str(settings.get("mode", "toggle"))
+            if bi.id == "ptz.exposure":
+                return {"up": "exp +", "down": "exp −",
+                        "reset": "exp 0"}.get(str(settings.get("direction", "up")), "exp")
             return "PTZ"
         if bi.id == "app":
             return os.path.splitext(os.path.basename(settings.get("app", "")))[0][:10]

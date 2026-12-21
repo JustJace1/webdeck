@@ -132,6 +132,8 @@ ids it found — send me that and the mapping gets adjusted.
 | **PTZ: Move** | nudge pan/tilt (direction, speeds, duration) and stop automatically |
 | **PTZ: Zoom** | zoom in/out for a set duration |
 | **PTZ: Focus** | auto / manual |
+| **PTZ: Auto tracking** | on / off / toggle — PTZOptics Move auto-tracking |
+| **PTZ: Exposure** | exposure compensation up / down / reset |
 | **Run command** | any shell command, foreground or background |
 | **Open app / Open URL** | `open -a` / default browser |
 | **Media control / Volume** | play-pause, next, previous / up, down, mute |
@@ -153,6 +155,17 @@ Two transports, both built in:
 |---|---|---|
 | **VISCA over IP** (UDP 52381) | most PTZ cameras | enable "VISCA over IP" in the camera's web UI |
 | **PTZOptics HTTP CGI** (port 80) | PTZOptics G2/G3 | `http://<ip>/cgi-bin/ptzctrl.cgi`, works out of the box |
+
+**Auto tracking** uses the camera's web API (`post_image_value&autotrack&2` on,
+`&3` off) because PTZOptics only documents it there — even when movement is going
+over VISCA, set **Web port** (default 80) so those calls can reach the camera's web
+UI. *toggle* remembers the last state it set; note the camera recalls preset 0 when
+tracking is switched on, and forces exposure compensation to −3.
+
+**Exposure compensation** moves one step per press: over VISCA it sends the native
+step commands (`81 01 04 0E 02/03/00 FF`); over HTTP it reads the camera's `bright`
+level, moves it, and writes it back (range 0–14, so the keys clamp at the ends
+instead of failing). Reset returns it to 7.
 
 **Test camera** in that panel sends a real inquiry (VISCA pan/tilt-position) or a
 `get_imageattr` request and reports what answered. Movement keys are

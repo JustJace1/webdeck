@@ -791,6 +791,10 @@ $('#ptz-settings').onclick = async () => {
       </select></label>
     <label class="field"><span>Port</span>
       <input id="ptz-port" value="${esc(cam.port || '')}" placeholder="default for the protocol"></label>
+    <label class="field"><span>Web port</span>
+      <input id="ptz-webport" value="${esc(cam.web_port || '')}" placeholder="80">
+      <span class="hint">Auto tracking and exposure compensation use the camera's
+        web API, even when movement goes over VISCA.</span></label>
     <div class="row" style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
       <button class="ghost" id="ptz-test">Test camera</button>
       <span id="ptz-out" class="meta"></span>
@@ -803,7 +807,7 @@ $('#ptz-settings').onclick = async () => {
   save.onclick = async () => {
     await api('/api/settings', { ptz: {
       host: $('#ptz-host').value, protocol: $('#ptz-proto').value,
-      port: $('#ptz-port').value } });
+      port: $('#ptz-port').value, web_port: $('#ptz-webport').value } });
     toast('camera saved'); closeDrawer();
   };
   openDrawer('PTZ settings', html, [save]);
@@ -813,7 +817,7 @@ $('#ptz-settings').onclick = async () => {
     out.className = 'meta'; out.textContent = 'trying…';
     await api('/api/settings', { ptz: {
       host: $('#ptz-host').value, protocol: $('#ptz-proto').value,
-      port: $('#ptz-port').value } });
+      port: $('#ptz-port').value, web_port: $('#ptz-webport').value } });
     const res = await api('/api/settings/test', { service: 'ptz' });
     if (res.ok) {
       out.className = 'ok-text';
