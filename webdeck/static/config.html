@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>webdeck · configurator</title>
+<link rel="stylesheet" href="/static/webdeck.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  .topbar select {
+    padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--text); font: 13px inherit;
+  }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center;
+         gap: 14px; padding: 20px 12px 40px; }
+  .crumb { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; min-height: 22px; }
+  .crumb b { color: var(--text); font-weight: 500; }
+  .key { cursor: pointer; }
+  .key.empty { cursor: pointer; }
+  .key.selected { box-shadow: 0 0 0 2px var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; text-align: center; }
+
+  .picker-group + .picker-group { margin-top: 16px; }
+  .picker-group h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
+                     color: var(--muted); margin: 0 0 6px; }
+  .picker-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px;
+                 border-radius: 10px; border: 1px solid transparent; cursor: pointer; }
+  .picker-item:hover { background: var(--panel-2); border-color: var(--line); }
+  .picker-item .pi-icon { width: 26px; height: 26px; display: grid; place-items: center; font-size: 18px; }
+  .picker-item .pi-icon img { width: 24px; height: 24px; }
+  .picker-item .pi-name { font-size: 13px; }
+  .picker-item .pi-sub { font-size: 11px; color: var(--muted); }
+  iframe.pi { width: 100%; height: 58vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .steps { display: flex; flex-direction: column; gap: 8px; }
+  .step { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+          display: flex; align-items: center; gap: 8px; background: var(--panel-2); }
+  .step .n { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); width: 16px; }
+  .step .nm { flex: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step input[type=number] { width: 62px; padding: 4px 6px; font-size: 12px;
+    border-radius: 6px; border: 1px solid var(--line); background: #0e1116; color: var(--text); }
+  .step .mini { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; padding: 2px 4px; }
+  .step .mini:hover { color: var(--text); }
+  @media (max-width: 620px) {
+    main { padding: 10px 6px 24px; gap: 10px; }
+    .topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="dot on"></span>
+  <h1>configurator</h1>
+  <select id="deck-select"></select>
+  <div class="tabs" id="pages"></div>
+  <div class="spacer"></div>
+  <a class="btn small" id="open-deck" href="#" target="_blank">Open deck</a>
+  <button class="btn small" id="deck-settings">Deck settings</button>
+  <button class="btn small" id="obs-settings">OBS</button>
+  <a class="btn small" href="/">All decks</a>
+</div>
+
+<main>
+  <div class="crumb" id="crumb"></div>
+  <div class="deck" id="deck"></div>
+  <div class="hint">click a key to choose or change what it does</div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer">
+  <header><h2 id="drawer-title">Configure</h2><button class="close" id="drawer-close">×</button></header>
+  <div class="body" id="drawer-body"></div>
+  <div class="foot" id="drawer-foot"></div>
+</aside>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+let decks = [], deck = null, deckId = null, page = 0, path = [];
+let catalog = { builtins: [], plugins: [] };
+let pickerMode = null;       // {kind:'key'|'step', index}
+let pendingSteps = null;     // working copy while editing a multi-action
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function toast(t) {
+  const el = $('#toast'); el.textContent = t; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+async function api(p, body, method) {
+  const res = await fetch(p, {
+    method: method || (body === undefined ? 'GET' : 'POST'),
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.status);
+  return data;
+}
+
+/* ---------- catalog helpers ---------- */
+function builtinMeta(id) { return catalog.builtins.find(b => b.id === id) || null; }
+function pluginActionMeta(uuid) {
+  for (const p of catalog.plugins) {
+    const a = (p.actions || []).find(x => x.uuid === uuid);
+    if (a) return { ...a, plugin: p.id, pluginName: p.name };
+  }
+  return null;
+}
+function actionMeta(spec) {
+  if (!spec) return { name: '' };
+  if (spec.kind === 'folder') return { name: spec.name || 'Folder', icon: '📁' };
+  if (spec.kind === 'multi') return { name: spec.name || 'Multi action', icon: '⛓' };
+  if (spec.kind === 'plugin') {
+    const m = pluginActionMeta(spec.action);
+    return m ? { name: m.name, icon: m.icon, plugin: m.plugin } : { name: spec.action };
+  }
+  const b = builtinMeta(spec.action);
+  return b ? { name: b.name, icon: b.icon } : { name: spec.action };
+}
+
+/* ---------- data ---------- */
+async function boot() {
+  catalog = await api('/api/actions');
+  decks = await api('/api/decks');
+  const fromPath = location.pathname.split('/')[2];
+  deckId = fromPath || localStorage.getItem('webdeck.deck') || (decks[0] && decks[0].id);
+  if (!decks.find(d => d.id === deckId)) deckId = decks[0] && decks[0].id;
+  localStorage.setItem('webdeck.deck', deckId);
+  const sel = $('#deck-select');
+  sel.innerHTML = decks.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · /${esc(d.path)}</option>`).join('');
+  sel.value = deckId;
+  sel.onchange = () => {
+    deckId = sel.value; localStorage.setItem('webdeck.deck', deckId);
+    history.replaceState(null, '', '/config/' + deckId);
+    page = 0; path = []; loadDeck();
+  };
+  await loadDeck();
+}
+
+async function loadDeck() {
+  deck = await api('/api/deck/' + encodeURIComponent(deckId));
+  const d = decks.find(x => x.id === deckId);
+  $('#open-deck').href = '/' + (d ? d.path : deck.path);
+  document.title = (deck.name || 'deck') + ' · webdeck';
+  if (page >= deck.pages.length) page = 0;
+  render();
+}
+
+/* ---------- grid ---------- */
+function keysAt() {
+  if (!deck) return [];
+  let keys = deck.pages[page].keys;
+  for (const hop of path) {
+    const f = keys.find(k => k && k.id === hop);
+    if (!f || !f.keys) return [];
+    keys = f.keys;
+  }
+  return keys;
+}
+
+function render() {
+  if (!deck) return;
+  const sel = $('#deck-select');
+  sel.value = deckId;
+
+  const tabs = $('#pages');
+  tabs.innerHTML = '';
+  deck.pages.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (i === page ? ' active' : '');
+    b.textContent = p.name || ('Page ' + (i + 1));
+    b.onclick = () => { page = i; path = []; render(); };
+    tabs.appendChild(b);
+  });
+  const addPage = document.createElement('button');
+  addPage.className = 'tab small'; addPage.textContent = '+ page';
+  addPage.title = 'add a page';
+  addPage.onclick = async () => {
+    const name = prompt('Page name', 'Page ' + (deck.pages.length + 1));
+    if (!name) return;
+    await api(`/api/deck/${deckId}/page`, { name });
+    await loadDeck();
+  };
+  tabs.appendChild(addPage);
+
+  const crumb = $('#crumb');
+  if (path.length) {
+    crumb.innerHTML = `<button class="tab small" id="up">↩ up</button>
+      <span>${esc(deck.name)} / ${path.map(id => {
+        const k = findInDeck(id); return esc(k ? (k.name || 'Folder') : id);
+      }).join(' / ')}</span>`;
+    $('#up').onclick = () => { path.pop(); render(); };
+  } else {
+    crumb.innerHTML = '';
+  }
+
+  const cols = deck.grid.cols;
+  const el = $('#deck');
+  const avail = Math.min(window.innerWidth, 1000) - 44;
+  const px = Math.max(52, Math.min(104, Math.floor((avail - 10 * (cols - 1)) / cols)));
+  el.style.setProperty('--key', px + 'px');
+  el.style.gridTemplateColumns = `repeat(${cols}, ${px}px)`;
+  el.innerHTML = '';
+  keysAt().forEach((k, i) => el.appendChild(tile(k, i)));
+}
+
+function findInDeck(id) {
+  const search = (keys) => {
+    for (const k of keys) {
+      if (!k) continue;
+      if (k.id === id) return k;
+      if (k.keys) { const hit = search(k.keys); if (hit) return hit; }
+    }
+    return null;
+  };
+  for (const p of deck.pages) { const hit = search(p.keys); if (hit) return hit; }
+  return null;
+}
+
+function tile(k, i) {
+  const el = document.createElement('div');
+  el.className = 'key';
+  if (!k) {
+    el.classList.add('empty');
+    el.innerHTML = '<div class="plus">+</div>';
+    el.onclick = () => openPicker(i);
+    return el;
+  }
+  const meta = actionMeta(k.kind === 'builtin' ? { kind: 'builtin', action: k.action } : k);
+  const label = k.title || (k.kind === 'folder' || k.kind === 'multi' ? k.name : '') || meta.name || '';
+  const inner = [];
+  if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
+  else inner.push(`<div class="icon">${esc(k.icon || meta.icon || '•')}</div>`);
+  inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
+  const badge = k.kind === 'plugin'
+    ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
+    : k.kind;
+  inner.push(`<div class="badge">${esc(badge)}</div>`);
+  inner.push('<div class="gear">⚙</div>');
+  el.innerHTML = inner.join('');
+  el.onclick = () => openEditor(i, k);
+  return el;
+}
+
+/* ---------- drawer ---------- */
+function openDrawer(title, html, buttons) {
+  $('#drawer-title').textContent = title;
+  $('#drawer-body').innerHTML = html;
+  const foot = $('#drawer-foot');
+  foot.innerHTML = '';
+  (buttons || []).forEach(b => foot.appendChild(b));
+  $('#scrim').classList.add('show');
+  $('#drawer').classList.add('show');
+}
+function closeDrawer() {
+  $('#scrim').classList.remove('show');
+  $('#drawer').classList.remove('show');
+  $('#drawer-body').innerHTML = '';
+  $('#drawer-foot').innerHTML = '';
+  pendingSteps = null;
+}
+$('#scrim').onclick = closeDrawer;
+$('#drawer-close').onclick = closeDrawer;
+
+/* ---------- picker ---------- */
+function openPicker(index, mode) {
+  pickerMode = mode || { kind: 'key', index };
+  const structural = [
+    { id: '__button', name: 'Button', icon: '⬜', desc: 'A bare key — title only, runs nothing' },
+    { id: '__folder', name: 'Folder', icon: '📁', desc: 'A key that opens a sub-deck' },
+    { id: '__multi', name: 'Multi action', icon: '⛓', desc: 'Run several actions in a row' },
+    { id: '__back', name: 'Back', icon: '↩', desc: 'Leave the current folder' },
+  ];
+  const parts = ['<div class="picker-group"><h3>Keys</h3>'];
+  structural.forEach(s => parts.push(item(s.icon, s.name, s.desc, `data-special="${s.id}"`)));
+  parts.push('</div><div class="picker-group"><h3>Built-in actions</h3>');
+  catalog.builtins.forEach(b => parts.push(
+    item(b.icon || '•', b.name, b.description || '',
+         `data-kind="builtin" data-action="${esc(b.id)}"`)));
+  parts.push('</div>');
+  if (catalog.plugins.length) {
+    parts.push('<div class="picker-group"><h3>Plugins</h3>');
+    catalog.plugins.forEach(p => (p.actions || []).forEach(a => parts.push(
+      item(a.icon ? `<img src="${esc(a.icon)}" alt="">` : '🔌', a.name,
+           `${p.name} · v${p.version}`,
+           `data-kind="plugin" data-action="${esc(a.uuid)}" data-plugin="${esc(p.id)}"`))));
+    parts.push('</div>');
+  } else {
+    parts.push('<div class="picker-group"><h3>Plugins</h3><p class="meta">none installed — ' +
+      'drop .sdPlugin bundles in ~/.webdeck/plugins</p></div>');
+  }
+  openDrawer(pickerMode.kind === 'step' ? 'Add a step' : 'Choose an action', parts.join(''), []);
+  document.querySelectorAll('.picker-item').forEach(node => {
+    node.onclick = () => chooseAction(node, pickerMode);
+  });
+}
+function item(icon, name, sub, attrs) {
+  return `<div class="picker-item" ${attrs}>
+    <div class="pi-icon">${icon}</div>
+    <div><div class="pi-name">${esc(name)}</div>
+    <div class="pi-sub">${esc(sub || '')}</div></div></div>`;
+}
+
+async function chooseAction(node, mode) {
+  const spec = node.dataset.special
+    ? specialSpec(node.dataset.special)
+    : { kind: node.dataset.kind, action: node.dataset.action, plugin: node.dataset.plugin };
+
+  if (mode.kind === 'step') {
+    pendingSteps.push({ action: spec, delay: 0 });
+    renderSteps();
+    return;
+  }
+  try {
+    await api('/api/key', {
+      deck: deckId, page, path, index: mode.index, spec,
+    });
+    closeDrawer();
+    await loadDeck();
+    if (spec.kind === 'multi' || spec.kind === 'folder') {
+      const fresh = keysAt()[mode.index];
+      if (fresh) await openEditor(mode.index, fresh);
+    }
+  } catch (e) { toast('error: ' + e.message); }
+}
+
+function specialSpec(id) {
+  if (id === '__button') return { kind: 'builtin', action: 'button' };
+  if (id === '__back') return { kind: 'builtin', action: 'back' };
+  if (id === '__folder') return { kind: 'folder', name: 'Folder', keys: [] };
+  if (id === '__multi') return { kind: 'multi', name: 'Multi action', steps: [] };
+  return { kind: 'builtin', action: 'button' };
+}
+
+/* ---------- key editor ---------- */
+async function openEditor(index, inst) {
+  const meta = actionMeta(inst.kind === 'builtin' ? { kind: 'builtin', action: inst.action } : inst);
+  const remove = document.createElement('button');
+  remove.className = 'danger';
+  remove.textContent = 'Remove key';
+  remove.onclick = async () => {
+    try {
+      await api('/api/key/delete', { deck: deckId, page, path, index });
+      closeDrawer(); await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+
+  if (inst.kind === 'folder') return editorFolder(index, inst, remove);
+  if (inst.kind === 'multi') return editorMulti(index, inst, remove);
+  if (inst.kind === 'plugin') return editorPlugin(index, inst, remove, meta);
+  return editorBuiltin(index, inst, remove, meta);
+}
+
+async function editorBuiltin(index, inst, remove, meta) {
+  const b = builtinMeta(inst.action);
+  const fields = (b && b.fields) || [];
+  const dyn = {};
+  for (const f of fields) {
+    if (f.options_source) {
+      try { dyn[f.name] = await api('/api/options?source=' + encodeURIComponent(f.options_source)); }
+      catch (e) { dyn[f.name] = { options: [], error: String(e.message || e) }; }
+    }
+  }
+  const settings = inst.settings || {};
+  const html = fields.map(f => fieldHtml(f, settings[f.name], dyn[f.name])).join('')
+    || '<p class="meta">This action has no settings.</p>';
+
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    const out = {};
+    fields.forEach(f => {
+      if (f.type === 'multi') {
+        out[f.name] = [...document.querySelectorAll(`input[data-field="${f.name}"]:checked`)].map(n => n.value);
+      } else if (f.type === 'bool') {
+        out[f.name] = $(`input[data-field="${f.name}"]`).checked;
+      } else {
+        out[f.name] = $(`[data-field="${f.name}"]`).value;
+      }
+    });
+    try {
+      await api('/api/key/settings', { deck: deckId, page, path, index, settings: out });
+      closeDrawer(); await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  openDrawer(meta.name || 'Action', html, [remove, save]);
+}
+
+async function editorPlugin(index, inst, remove, meta) {
+  const body = ['<p class="meta">This action is provided by a plugin. Its own property ' +
+                'inspector is embedded below.</p>'];
+  if (inst.id) {
+    body.push(`<iframe class="pi" src="/pi/${esc(inst.id)}"></iframe>`);
+  }
+  body.push(`<details style="margin-top:12px"><summary class="meta">raw settings</summary>
+    <pre class="meta" style="white-space:pre-wrap">${esc(JSON.stringify(inst.settings || {}, null, 2))}</pre></details>`);
+  openDrawer(meta.name || 'Plugin action', body.join(''), [remove]);
+}
+
+function editorFolder(index, inst, remove) {
+  const edit = document.createElement('button');
+  edit.className = 'primary'; edit.textContent = 'Edit contents';
+  edit.onclick = () => { path.push(inst.id); closeDrawer(); render(); };
+
+  const rename = document.createElement('button');
+  rename.className = 'ghost'; rename.textContent = 'Rename';
+  rename.onclick = async () => {
+    const name = prompt('Folder name', inst.name || 'Folder');
+    if (!name) return;
+    await api('/api/key/name', { deck: deckId, page, path, index, name });
+    closeDrawer(); await loadDeck();
+  };
+  openDrawer('Folder',
+    `<p class="meta">A folder holds its own set of keys. Pressing it on the deck opens
+     this sub-deck; add a <b>Back</b> key inside so you can get out (the deck also shows
+     a back bar automatically).</p>
+     <label class="field"><span>Name</span>
+       <input type="text" value="${esc(inst.name || '')}" disabled></label>`,
+    [remove, rename, edit]);
+}
+
+function editorMulti(index, inst, remove) {
+  pendingSteps = JSON.parse(JSON.stringify(inst.steps || []));
+  const html = `
+    <p class="meta">Steps run top to bottom when the key is pressed. Each step can be a
+    built-in action or a plugin action; the delay is the pause <i>before</i> that step.</p>
+    <label class="field"><span>Name</span>
+      <input type="text" id="multi-name" value="${esc(inst.name || '')}"></label>
+    <div class="sec">Steps</div>
+    <div class="steps" id="steps"></div>
+    <div style="margin-top:10px"><button class="ghost" id="add-step">+ Add step</button></div>`;
+
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    try {
+      const name = $('#multi-name').value;
+      await api('/api/key/name', { deck: deckId, page, path, index, name });
+      await api('/api/key/steps', { deck: deckId, page, path, index, steps: pendingSteps });
+      closeDrawer(); await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  openDrawer('Multi action', html, [remove, save]);
+  $('#add-step').onclick = () => openPicker(index, { kind: 'step' });
+  renderSteps();
+}
+
+function stepName(step) {
+  const a = (step && step.action) || {};
+  const meta = actionMeta(a);
+  return meta.icon ? `${meta.icon} ${meta.name}` : (meta.name || '?');
+}
+
+function renderSteps() {
+  const wrap = $('#steps');
+  if (!wrap) return;
+  if (!pendingSteps.length) {
+    wrap.innerHTML = '<p class="meta">No steps yet.</p>';
+    return;
+  }
+  wrap.innerHTML = '';
+  pendingSteps.forEach((step, i) => {
+    const row = document.createElement('div');
+    row.className = 'step';
+    row.innerHTML = `<span class="n">${i + 1}</span>
+      <span class="nm">${esc(stepName(step))}</span>
+      <input type="number" min="0" step="0.1" value="${Number(step.delay || 0)}" title="delay (s)">
+      <button class="mini" title="move up">↑</button>
+      <button class="mini" title="move down">↓</button>
+      <button class="mini" title="remove">✕</button>`;
+    const [up, down, del] = row.querySelectorAll('.mini');
+    row.querySelector('input').onchange = (e) => { step.delay = Number(e.target.value) || 0; };
+    up.onclick = () => { if (i > 0) { [pendingSteps[i - 1], pendingSteps[i]] = [pendingSteps[i], pendingSteps[i - 1]]; renderSteps(); } };
+    down.onclick = () => { if (i < pendingSteps.length - 1) { [pendingSteps[i + 1], pendingSteps[i]] = [pendingSteps[i], pendingSteps[i + 1]]; renderSteps(); } };
+    del.onclick = () => { pendingSteps.splice(i, 1); renderSteps(); };
+    wrap.appendChild(row);
+  });
+}
+
+function fieldHtml(f, value, dyn) {
+  const v = value === undefined || value === null ? f.default : value;
+  if (f.options_source) {
+    const options = (dyn && dyn.options) || [];
+    const error = dyn && dyn.error;
+    const current = (v == null) ? '' : String(v);
+    let html = `<label class="field"><span>${esc(f.label)}</span>`;
+    if (options.length) {
+      html += `<select data-field="${f.name}"><option value="">— choose —</option>` +
+        options.map(o => `<option value="${esc(o)}"${o === current ? ' selected' : ''}>${esc(o)}</option>`).join('') +
+        (current && !options.includes(current)
+          ? `<option value="${esc(current)}" selected>${esc(current)} (not in OBS)</option>` : '') +
+        '</select>';
+    } else {
+      html += `<input type="text" data-field="${f.name}" value="${esc(current)}" placeholder="name in OBS">`;
+    }
+    if (error) html += `<div class="warn">${esc(error)}</div>`;
+    else if (!options.length) html += `<div class="warn">No options — check OBS settings.</div>`;
+    else html += `<div class="meta">${options.length} from OBS</div>`;
+    return html + '</label>';
+  }
+  if (f.type === 'select') {
+    return `<label class="field"><span>${esc(f.label)}</span><select data-field="${f.name}">` +
+      f.options.map(o => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('') +
+      `</select>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+  }
+  if (f.type === 'bool') {
+    return `<label class="field"><span>${esc(f.label)}</span>
+      <input type="checkbox" data-field="${f.name}" ${v ? 'checked' : ''}></label>`;
+  }
+  if (f.type === 'multi') {
+    return `<label class="field"><span>${esc(f.label)}</span><div class="checks">` +
+      f.options.map(o => `<label><input type="checkbox" data-field="${f.name}" value="${esc(o)}" ${
+        (v || []).includes(o) ? 'checked' : ''}> ${esc(o)}</label>`).join('') + '</div></label>';
+  }
+  const type = f.type === 'number' ? 'number' : f.secret ? 'password' : 'text';
+  return `<label class="field"><span>${esc(f.label)}</span>
+    <input type="${type}" data-field="${f.name}" value="${esc(v == null ? '' : v)}"
+           placeholder="${esc(f.placeholder || '')}">
+    ${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>`;
+}
+
+/* ---------- deck settings ---------- */
+$('#deck-settings').onclick = () => {
+  const html = `
+    <label class="field"><span>Name</span><input type="text" id="ds-name" value="${esc(deck.name)}"></label>
+    <label class="field"><span>Path</span><input type="text" id="ds-path" value="${esc(deck.path)}">
+      <small>The deck is served at /&lt;path&gt;</small></label>
+    <label class="field"><span>Columns</span><input type="number" id="ds-cols" min="1" max="8" value="${deck.grid.cols}"></label>
+    <label class="field"><span>Rows</span><input type="number" id="ds-rows" min="1" max="8" value="${deck.grid.rows}"></label>
+    <p class="meta">Changing the grid resizes every page and folder; keys outside the new
+       grid are dropped.</p>`;
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    try {
+      await api(`/api/deck/${deckId}/update`, {
+        name: $('#ds-name').value, path: $('#ds-path').value,
+        cols: Number($('#ds-cols').value), rows: Number($('#ds-rows').value),
+      });
+      decks = await api('/api/decks');
+      closeDrawer(); await boot();
+      toast('deck saved');
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  const del = document.createElement('button');
+  del.className = 'danger'; del.textContent = 'Delete deck';
+  del.onclick = async () => {
+    if (!confirm(`Delete "${deck.name}"? This cannot be undone.`)) return;
+    try {
+      await api('/api/deck/' + deckId, undefined, 'DELETE');
+      localStorage.removeItem('webdeck.deck');
+      location.href = '/';
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  const delPage = document.createElement('button');
+  delPage.className = 'danger'; delPage.textContent = 'Delete this page';
+  delPage.onclick = async () => {
+    if (!confirm('Delete this page?')) return;
+    try {
+      await api(`/api/deck/${deckId}/page?index=${page}`, undefined, 'DELETE');
+      page = 0; path = []; closeDrawer(); await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  openDrawer('Deck settings', html, [del, delPage, save]);
+};
+
+/* ---------- OBS settings ---------- */
+$('#obs-settings').onclick = async () => {
+  const s = await api('/api/settings');
+  const obs = s.obs || {};
+  const html = `
+    <h3 class="sec">OBS · obs-websocket v5</h3>
+    <label class="field"><span>Host</span><input id="obs-host" value="${esc(obs.host || '127.0.0.1')}"></label>
+    <label class="field"><span>Port</span><input id="obs-port" type="number" value="${esc(obs.port || 4455)}"></label>
+    <label class="field"><span>Password</span><input id="obs-pass" type="password" value=""
+      placeholder="${obs.has_password ? 'stored — leave blank to keep' : 'no password'}">
+      <small><label><input type="checkbox" id="obs-clear"> clear stored password</label></small></label>
+    <div class="row" style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+      <button class="ghost" id="obs-test">Test connection</button>
+      <span id="obs-out" class="meta"></span>
+    </div>`;
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    await api('/api/settings', { obs: {
+      host: $('#obs-host').value, port: Number($('#obs-port').value),
+      password: $('#obs-clear').checked ? '__clear__' : $('#obs-pass').value } });
+    toast('settings saved'); closeDrawer();
+  };
+  openDrawer('OBS settings', html, [save]);
+  $('#obs-test').onclick = async () => {
+    const out = $('#obs-out');
+    out.className = 'meta'; out.textContent = 'connecting…';
+    await api('/api/settings', { obs: {
+      host: $('#obs-host').value, port: Number($('#obs-port').value),
+      password: $('#obs-clear').checked ? '__clear__' : $('#obs-pass').value } });
+    const res = await api('/api/settings/test', {});
+    if (res.ok) {
+      out.className = 'ok-text';
+      out.textContent = `connected · OBS ${res.obs_version || '?'} · ` +
+        `${(res.scenes || []).length} scenes · ${(res.sources || []).length} sources`;
+    } else {
+      out.className = 'bad-text';
+      out.textContent = res.error || 'failed';
+    }
+  };
+};
+
+boot();
+</script>
+</body>
+</html>

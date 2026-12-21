@@ -1,0 +1,14 @@
+﻿{
+  "Name": "Bom Plugin",
+  "Version": "0.1.0",
+  "CodePath": "plugin.js",
+  "Actions": [
+    {
+      "Name": "One",
+      "UUID": "com.test.bom.one",
+      "States": [
+        {}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "SDKVersion": 2,
+  "Name": "Demo Fixture",
+  "Version": "1.2.3",
+  "Author": "webdeck tests",
+  "Description": "Tiny plugin used by the test suite",
+  "Category": "webdeck",
+  "CodePath": "plugin.js",
+  "PropertyInspectorPath": "pi.html",
+  "Icon": "icon.svg",
+  "Actions": [
+    {
+      "Name": "Counter",
+      "UUID": "com.webdeck.demo.counter",
+      "Icon": "icon.svg",
+      "Tooltip": "Counts presses",
+      "States": [{ "Image": "icon.svg" }],
+      "Controllers": ["Keypad"],
+      "PropertyInspectorPath": "pi.html"
+    },
+    {
+      "Name": "Hidden Thing",
+      "UUID": "com.webdeck.demo.hidden",
+      "Icon": "icon.svg",
+      "States": [{}],
+      "VisibleInActionsList": false
+    }
+  ]
+}

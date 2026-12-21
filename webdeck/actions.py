@@ -1,0 +1,539 @@
+"""Built-in actions: the things you can drop on a key without any plugin.
+
+Everything here is stdlib + the OS's own tools (sh, osascript, open/xdg-open),
+so a fresh checkout is immediately useful even with zero plugins installed.
+macOS is the primary target; Linux/Windows fallbacks are best-effort.
+"""
+
+from __future__ import annotations
+
+import os
+import platform
+import shlex
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+from . import obs
+
+IS_MAC = sys.platform == "darwin"
+IS_LINUX = sys.platform.startswith("linux")
+IS_WIN = os.name == "nt"
+
+_obs_lock = threading.Lock()
+_obs_clients: dict[str, obs.OBSClient] = {}
+
+
+def _sh(cmd: list[str] | str, timeout=10):
+    """Run a command; returns (ok, output)."""
+    try:
+        if isinstance(cmd, str):
+            res = subprocess.run(cmd, shell=True, capture_output=True, text=True,
+                                 timeout=timeout)
+        else:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        out = (res.stdout or res.stderr or "").strip()
+        return res.returncode == 0, out
+    except FileNotFoundError:
+        return False, "command not found"
+    except subprocess.TimeoutExpired:
+        return False, "timed out"
+
+
+def _osa(script: str):
+    return _sh(["osascript", "-e", script])
+
+
+# ---------------------------------------------------------------------------
+# action definitions
+# ---------------------------------------------------------------------------
+
+class Field:
+    """One row in the configure form.
+
+    `options_source` makes a select list dynamic: the UI fetches the choices
+    from the server (e.g. "obs.scenes" asks the running OBS instance for its
+    scene list) instead of shipping a static list.
+    """
+
+    def __init__(self, name, label, type="text", default="", options=None,
+                 placeholder="", secret=False, hint="", options_source=None,
+                 refreshable=False):
+        self.name = name
+        self.label = label
+        self.type = type
+        self.default = default
+        self.options = options or []
+        self.placeholder = placeholder
+        self.secret = secret
+        self.hint = hint
+        self.options_source = options_source
+        self.refreshable = refreshable
+
+    def to_json(self):
+        return {"name": self.name, "label": self.label, "type": self.type,
+                "default": self.default, "options": self.options,
+                "placeholder": self.placeholder, "secret": self.secret,
+                "hint": self.hint, "options_source": self.options_source,
+                "refreshable": self.refreshable}
+
+
+class Builtin:
+    def __init__(self, id, name, icon, fields, run, description="", keypad_only=True):
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.fields = fields
+        self._run = run
+        self.description = description
+        self.keypad_only = keypad_only
+
+    def defaults(self):
+        return {f.name: f.default for f in self.fields}
+
+    def run(self, settings, runtime, key_index):
+        cfg = self.defaults()
+        cfg.update({k: v for k, v in (settings or {}).items() if v is not None})
+        return self._run(cfg, runtime, key_index) or {}
+
+    def to_json(self):
+        return {"kind": "builtin", "uuid": self.id, "id": self.id, "name": self.name,
+                "icon": self.icon, "description": self.description,
+                "fields": [f.to_json() for f in self.fields]}
+
+
+REGISTRY: dict[str, Builtin] = {}
+
+
+def register(builtin: Builtin):
+    REGISTRY[builtin.id] = builtin
+    return builtin
+
+
+# -- label -------------------------------------------------------------------
+def _run_label(cfg, runtime, key):
+    return {"title": cfg.get("title", ""), "flash": None}
+
+
+register(Builtin(
+    "label", "Label", "🏷",
+    [Field("title", "Text", placeholder="Shown on the key")],
+    _run_label, description="Static text on the key."))
+
+
+# -- base button -------------------------------------------------------------
+def _run_button(cfg, runtime, key):
+    """The plain Stream Deck button: droppable, pressable, does nothing."""
+    return {"title": cfg.get("title", "")}
+
+
+register(Builtin(
+    "button", "Button (no action)", "⬜",
+    [Field("title", "Title", placeholder="Optional text")],
+    _run_button,
+    description="A bare key you can drop, title and press. Runs nothing."))
+
+
+# -- back (leaves a folder) --------------------------------------------------
+def _run_back(cfg, runtime, key):
+    return {}          # navigation is handled by the runtime/UI
+
+
+register(Builtin(
+    "back", "Back", "↩",
+    [],
+    _run_back,
+    description="Leaves the current folder and returns to the deck."))
+
+
+# -- shell -------------------------------------------------------------------
+def _run_shell(cfg, runtime, key):
+    cmd = (cfg.get("command") or "").strip()
+    if not cmd:
+        return {"flash": "alert", "log": "no command set"}
+    if cfg.get("background"):
+        try:
+            subprocess.Popen(cmd, shell=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            return {"flash": "ok", "log": f"started: {cmd}"}
+        except OSError as exc:
+            return {"flash": "alert", "log": str(exc)}
+    ok, out = _sh(cmd)
+    return {"flash": "ok" if ok else "alert", "log": out[:200] or cmd}
+
+
+register(Builtin(
+    "shell", "Run command", "⌘",
+    [Field("command", "Shell command", placeholder="e.g. echo hi"),
+     Field("background", "Run in background", type="bool", default=False)],
+    _run_shell,
+    description="Runs a shell command on this machine."))
+
+
+# -- open app ----------------------------------------------------------------
+def _run_app(cfg, runtime, key):
+    app = (cfg.get("app") or "").strip()
+    if not app:
+        return {"flash": "alert", "log": "no app set"}
+    if IS_MAC:
+        ok, out = _sh(["open", "-a", app])
+    elif IS_WIN:
+        ok, out = _sh(["cmd", "/c", "start", "", app])
+    else:
+        ok, out = _sh(["gtk-launch", app])
+    return {"flash": "ok" if ok else "alert", "log": out or f"open {app}"}
+
+
+register(Builtin(
+    "app", "Open app", "🚀",
+    [Field("app", "Application", placeholder="Safari / Obsidian …",
+           hint="macOS: the app name as in /Applications")],
+    _run_app))
+
+
+# -- open url ----------------------------------------------------------------
+def _run_url(cfg, runtime, key):
+    url = (cfg.get("url") or "").strip()
+    if not url:
+        return {"flash": "alert", "log": "no url set"}
+    if IS_MAC:
+        ok, out = _sh(["open", url])
+    else:
+        ok = webbrowser.open(url)
+        out = url
+    return {"flash": "ok" if ok else "alert", "log": out}
+
+
+register(Builtin(
+    "url", "Open URL", "🔗",
+    [Field("url", "URL", placeholder="https://…")],
+    _run_url))
+
+
+# -- media keys --------------------------------------------------------------
+MEDIA_KEYS = {"playpause": 16, "next": 17, "previous": 18, "fastforward": 19,
+              "rewind": 20}
+
+
+def _run_media(cfg, runtime, key):
+    what = cfg.get("action", "playpause")
+    if IS_MAC:
+        code = MEDIA_KEYS.get(what, 16)
+        ok, out = _osa(f'tell application "System Events" to key code {code}')
+        return {"flash": "ok" if ok else "alert", "log": out or what,
+                "hint_missing": not ok}
+    if IS_LINUX:
+        mapped = {"playpause": "play-pause", "next": "next", "previous": "previous",
+                  "fastforward": "next", "rewind": "previous"}
+        ok, out = _sh(["playerctl", mapped.get(what, "play-pause")])
+        return {"flash": "ok" if ok else "alert", "log": out or what}
+    return {"flash": "alert", "log": "media keys unsupported here"}
+
+
+register(Builtin(
+    "media", "Media control", "⏯",
+    [Field("action", "Command", type="select", default="playpause",
+           options=["playpause", "next", "previous", "fastforward", "rewind"])],
+    _run_media))
+
+
+# -- volume ------------------------------------------------------------------
+def _run_volume(cfg, runtime, key):
+    what = cfg.get("action", "up")
+    step = int(cfg.get("step") or 10)
+    if IS_MAC:
+        if what == "mute":
+            ok, out = _osa("set volume output muted true")
+        elif what == "unmute":
+            ok, out = _osa("set volume output muted false")
+        elif what == "toggle-mute":
+            ok, out = _osa('set cur to output muted of (get volume settings)\n'
+                           'set volume output muted (not cur)')
+        else:
+            delta = step if what == "up" else -step
+            ok, out = _osa(f"set volume output volume "
+                           f"((output volume of (get volume settings)) + ({delta}))")
+        return {"flash": "ok" if ok else "alert", "log": out or what}
+    if IS_LINUX:
+        delta = f"{step}%+" if what == "up" else f"{step}%-"
+        if what in ("mute", "unmute", "toggle-mute"):
+            ok, out = _sh(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+        else:
+            ok, out = _sh(["pactl", "set-sink-volume", "@DEFAULT_SINK@", delta])
+        return {"flash": "ok" if ok else "alert", "log": out or what}
+    return {"flash": "alert", "log": "volume unsupported here"}
+
+
+register(Builtin(
+    "volume", "Volume", "🔊",
+    [Field("action", "Command", type="select", default="up",
+           options=["up", "down", "mute", "unmute", "toggle-mute"]),
+     Field("step", "Step (%)", type="number", default=10)],
+    _run_volume))
+
+
+# -- keystroke ---------------------------------------------------------------
+MODIFIERS = {"cmd": "command down", "shift": "shift down", "alt": "option down",
+             "ctrl": "control down"}
+
+
+def _run_keystroke(cfg, runtime, key):
+    keys = cfg.get("keys") or ""
+    if not keys:
+        return {"flash": "alert", "log": "no keys set"}
+    mods = [MODIFIERS[m] for m in (cfg.get("modifiers") or [])
+            if m in MODIFIERS]
+    if IS_MAC:
+        using = " using {" + ", ".join(mods) + "}" if mods else ""
+        esc = keys.replace("\\", "\\\\").replace('"', '\\"')
+        ok, out = _osa(f'tell application "System Events" to keystroke "{esc}"{using}')
+        return {"flash": "ok" if ok else "alert", "log": out or keys,
+                "hint_missing": not ok}
+    return {"flash": "alert", "log": "keystroke needs macOS (osascript)"}
+
+
+register(Builtin(
+    "keystroke", "Keystroke", "⌨",
+    [Field("keys", "Keys", placeholder="t"),
+     Field("modifiers", "Modifiers", type="multi", default=[],
+           options=["cmd", "shift", "alt", "ctrl"])],
+    _run_keystroke,
+    description="Sends a keystroke to the frontmost app (needs Accessibility "
+                "permission for the terminal)."))
+
+
+# -- OBS ---------------------------------------------------------------------
+# One action per operation (so each key is a single purpose), all sharing the
+# connection details from the Settings page instead of per-key credentials.
+
+def obs_config(runtime):
+    """Connection details from the global settings, with sane defaults."""
+    settings = {}
+    if runtime is not None and hasattr(runtime, "obs_settings"):
+        settings = runtime.obs_settings() or {}
+    return {
+        "host": (settings.get("host") or "127.0.0.1").strip(),
+        "port": int(settings.get("port") or 4455),
+        "password": settings.get("password") or "",
+    }
+
+
+def _obs_call(runtime, request, data=None):
+    cfg = obs_config(runtime)
+    client = obs.client_for(cfg["host"], cfg["port"], cfg["password"])
+    client.connect()
+    return client.request(request, data)
+
+
+def _obs_status(runtime):
+    cfg = obs_config(runtime)
+    client = obs.client_for(cfg["host"], cfg["port"], cfg["password"])
+    client.connect()
+    return client.status()
+
+
+def _obs_error(exc):
+    return {"flash": "alert", "log": f"OBS: {exc}"}
+
+
+def _run_record_toggle(cfg, runtime, key):
+    try:
+        st = _obs_status(runtime)
+        _obs_call(runtime, "StopRecord" if st.get("recording") else "StartRecord")
+        st = _obs_status(runtime)
+        return {"title": "REC" if st.get("recording") else "rec",
+                "flash": "ok", "log": "OBS recording " + ("on" if st.get("recording") else "off")}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_record_start(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "StartRecord")
+        return {"title": "REC", "flash": "ok", "log": "OBS recording started"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_record_stop(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "StopRecord")
+        return {"title": "rec", "flash": "ok", "log": "OBS recording stopped"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_stream_toggle(cfg, runtime, key):
+    try:
+        st = _obs_status(runtime)
+        _obs_call(runtime, "StopStream" if st.get("streaming") else "StartStream")
+        st = _obs_status(runtime)
+        return {"title": "LIVE" if st.get("streaming") else "live",
+                "flash": "ok", "log": "OBS streaming " + ("on" if st.get("streaming") else "off")}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_stream_start(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "StartStream")
+        return {"title": "LIVE", "flash": "ok", "log": "OBS stream started"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_stream_stop(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "StopStream")
+        return {"title": "live", "flash": "ok", "log": "OBS stream stopped"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_replay(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "SaveReplayBuffer")
+        return {"flash": "ok", "log": "OBS replay buffer saved"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_virtualcam(cfg, runtime, key):
+    try:
+        _obs_call(runtime, "ToggleVirtualCam")
+        return {"flash": "ok", "log": "OBS virtual camera toggled"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_scene(cfg, runtime, key):
+    scene = (cfg.get("scene") or "").strip()
+    if not scene:
+        return {"flash": "alert", "log": "no scene selected — open Settings or "
+                                         "configure this key"}
+    try:
+        _obs_call(runtime, "SetCurrentProgramScene", {"sceneName": scene})
+        return {"title": scene[:12], "flash": "ok", "log": f"OBS scene → {scene}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_mute(cfg, runtime, key):
+    source = (cfg.get("source") or "").strip()
+    if not source:
+        return {"flash": "alert", "log": "no source selected"}
+    try:
+        _obs_call(runtime, "ToggleInputMute", {"inputName": source})
+        return {"flash": "ok", "log": f"OBS muted/unmuted {source}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_visibility(cfg, runtime, key):
+    source = (cfg.get("source") or "").strip()
+    scene = (cfg.get("scene") or "").strip()
+    if not source:
+        return {"flash": "alert", "log": "no source selected"}
+    try:
+        if not scene:
+            st = _obs_status(runtime)
+            scene = st.get("scene") or ""
+        _obs_call(runtime, "ToggleSceneItem",
+                  {"sceneName": scene, "sourceName": source})
+        return {"flash": "ok", "log": f"OBS toggled {source} in {scene}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+OBS_SCENE_FIELD = Field("scene", "Scene", type="select", options_source="obs.scenes",
+                        refreshable=True,
+                        hint="List comes from OBS — if it's empty, check Settings")
+OBS_SOURCE_FIELD = Field("source", "Source", type="select", options_source="obs.sources",
+                         refreshable=True,
+                         hint="Inputs and sources from OBS")
+
+OBS_ACTIONS = [
+    ("obs.record.toggle", "OBS: Record toggle", "⏺", _run_record_toggle, []),
+    ("obs.record.start", "OBS: Start recording", "🔴", _run_record_start, []),
+    ("obs.record.stop", "OBS: Stop recording", "⏹", _run_record_stop, []),
+    ("obs.stream.toggle", "OBS: Stream toggle", "📡", _run_stream_toggle, []),
+    ("obs.stream.start", "OBS: Start stream", "▶", _run_stream_start, []),
+    ("obs.stream.stop", "OBS: Stop stream", "⏸", _run_stream_stop, []),
+    ("obs.replay.save", "OBS: Save replay", "💾", _run_replay, []),
+    ("obs.virtualcam.toggle", "OBS: Virtual camera", "📷", _run_virtualcam, []),
+    ("obs.scene.set", "OBS: Scene", "🎬", _run_scene, [OBS_SCENE_FIELD]),
+    ("obs.source.mute.toggle", "OBS: Mute source", "🔇", _run_mute, [OBS_SOURCE_FIELD]),
+    ("obs.source.visibility.toggle", "OBS: Toggle source", "👁", _run_visibility,
+     [OBS_SCENE_FIELD, OBS_SOURCE_FIELD]),
+]
+
+for _id, _name, _icon, _run, _fields in OBS_ACTIONS:
+    register(Builtin(_id, _name, _icon, _fields, _run,
+                     description="OBS via obs-websocket v5 · connection from Settings"))
+
+
+# legacy single action kept so keys created before the split keep working
+OBS_COMMANDS = ["record.toggle", "record.start", "record.stop", "stream.toggle",
+                "stream.start", "stream.stop", "replay.save", "virtualcam.toggle",
+                "scene.set", "source.mute.toggle", "source.visibility.toggle",
+                "status"]
+
+
+def _run_obs_legacy(cfg, runtime, key):
+    command = cfg.get("command") or "record.toggle"
+    mapping = {
+        "record.toggle": _run_record_toggle, "record.start": _run_record_start,
+        "record.stop": _run_record_stop, "stream.toggle": _run_stream_toggle,
+        "stream.start": _run_stream_start, "stream.stop": _run_stream_stop,
+        "replay.save": _run_replay, "virtualcam.toggle": _run_virtualcam,
+        "scene.set": _run_scene, "source.mute.toggle": _run_mute,
+        "source.visibility.toggle": _run_visibility,
+    }
+    if command == "status":
+        try:
+            return {"flash": "ok", "log": f"OBS {_obs_status(runtime)}"}
+        except Exception as exc:                 # noqa: BLE001
+            return _obs_error(exc)
+    fn = mapping.get(command, _run_record_toggle)
+    merged = dict(cfg)
+    merged.setdefault("scene", cfg.get("scene"))
+    merged.setdefault("source", cfg.get("source"))
+    return fn(merged, runtime, key)
+
+
+register(Builtin(
+    "obs", "OBS: Any command (old)", "🎬",
+    [Field("command", "Command", type="select", default="record.toggle",
+           options=OBS_COMMANDS),
+     Field("scene", "Scene"), Field("source", "Source")],
+    _run_obs_legacy,
+    description="Kept for keys created before OBS was split into separate actions."))
+
+
+# -- page switch -------------------------------------------------------------
+def _run_page(cfg, runtime, key):
+    target = cfg.get("page")
+    pages = runtime.page_names()
+    if isinstance(target, str) and target.isdigit():
+        target = int(target)
+    if isinstance(target, int) and 0 <= target < len(pages):
+        runtime.set_page(target)
+        return {"flash": "ok", "log": f"page → {pages[target]}"}
+    return {"flash": "alert", "log": f"no page {target}"}
+
+
+register(Builtin(
+    "page", "Switch page", "📄",
+    [Field("page", "Page number", type="number", default=0)],
+    _run_page))
+
+
+def catalogue():
+    return [b.to_json() for b in REGISTRY.values()]
+
+
+def get(action_id):
+    return REGISTRY.get(action_id)

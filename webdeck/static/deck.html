@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>webdeck</title>
+<link rel="stylesheet" href="/static/webdeck.css">
+<style>
+  body { display: flex; flex-direction: column; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center;
+         justify-content: center; gap: 14px; padding: 20px 12px 32px; }
+  .crumb { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .crumb b { color: var(--text); font-weight: 500; }
+  .hint { color: var(--muted); font-size: 12px; text-align: center; max-width: 680px; }
+  @media (max-width: 620px) {
+    main { padding: 10px 6px 20px; gap: 10px; }
+    .topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="dot" id="dot"></span>
+  <h1 id="deckname">webdeck</h1>
+  <div class="tabs" id="pages"></div>
+  <div class="spacer"></div>
+  <a class="btn small" id="editlink" href="/config">Edit</a>
+</div>
+
+<main>
+  <div class="crumb" id="crumb" style="display:none"></div>
+  <div class="deck" id="deck"></div>
+  <div class="hint" id="hint">click a key to press it</div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+let sock = null, state = null, wsPort = null, deckId = null;
+let stack = [];            // folder stack: [{name, keys}]
+let page = 0;
+
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+function send(obj) { if (sock && sock.readyState === 1) sock.send(JSON.stringify(obj)); }
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+async function boot() {
+  const decks = await (await fetch('/api/decks')).json();
+  const mine = decks.find(d => ('/' + d.path) === location.pathname.replace(/\/$/, ''));
+  if (!mine) {
+    document.body.innerHTML = '<main style="margin:60px auto;max-width:560px">' +
+      '<h2>No deck at ' + esc(location.pathname) + '</h2>' +
+      '<p><a href="/">all decks</a> · <a href="/config">configurator</a></p></main>';
+    return;
+  }
+  deckId = mine.id;
+  $('#deckname').textContent = mine.name;
+  $('#editlink').href = '/config/' + mine.id;
+  document.title = mine.name + ' · webdeck';
+  const st = await (await fetch('/api/state?deck=' + encodeURIComponent(deckId))).json();
+  wsPort = st.ws_port;
+  connect();
+}
+
+function connect() {
+  sock = new WebSocket(`ws://${location.hostname}:${wsPort}/ui${location.search || ''}`);
+  sock.onopen = () => {
+    $('#dot').classList.add('on');
+    send({ t: 'hello', deck: deckId, page });
+  };
+  sock.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.t === 'state') { state = msg; render(); }
+    else if (msg.t === 'toast') toast(msg.text);
+    else if (msg.t === 'navigate') {
+      if (msg.action === 'open') enterFolder(msg.id);
+      else if (msg.action === 'back') leaveFolder();
+    }
+  };
+  sock.onclose = () => { $('#dot').classList.remove('on'); setTimeout(connect, 1200); };
+}
+
+/* ---------- folder navigation (client side: contents come from the state) ---------- */
+function currentKeys() {
+  if (!state) return [];
+  return stack.length ? (stack[stack.length - 1].keys || []) : (state.keys || []);
+}
+function findKey(id) {
+  const search = (keys) => {
+    for (const k of keys) {
+      if (!k) continue;
+      if (k.id === id) return k;
+      if (k.keys) { const hit = search(k.keys); if (hit) return hit; }
+    }
+    return null;
+  };
+  return search(state ? state.keys || [] : []);
+}
+function enterFolder(id) {
+  const k = findKey(id);
+  if (!k || !k.keys) return;
+  stack.push({ id: k.id, name: k.name || 'Folder', keys: k.keys });
+  render();
+}
+function leaveFolder() { stack.pop(); render(); }
+
+/* ---------- render ---------- */
+function render() {
+  if (!state) return;
+  const tabs = $('#pages');
+  tabs.innerHTML = '';
+  (state.pages || []).forEach((name, i) => {
+    const b = document.createElement('button');
+    b.className = 'tab' + (i === state.page ? ' active' : '');
+    b.textContent = name;
+    b.onclick = () => { stack = []; page = i; send({ t: 'page', index: i }); };
+    tabs.appendChild(b);
+  });
+
+  const crumb = $('#crumb');
+  if (stack.length) {
+    crumb.style.display = 'flex';
+    crumb.innerHTML = `<button class="tab small" id="backbtn">↩ back</button>
+      <span>${esc(state.name)} / <b>${stack.map(f => esc(f.name)).join(' / ')}</b></span>`;
+    $('#backbtn').onclick = leaveFolder;
+  } else {
+    crumb.style.display = 'none';
+    crumb.innerHTML = '';
+  }
+
+  const cols = state.grid ? state.grid.cols : 5;
+  const deck = $('#deck');
+  const avail = Math.min(window.innerWidth, 1000) - 44;
+  const gap = 10;
+  const px = Math.max(52, Math.min(104, Math.floor((avail - gap * (cols - 1)) / cols)));
+  deck.style.setProperty('--key', px + 'px');
+  deck.style.gridTemplateColumns = `repeat(${cols}, ${px}px)`;
+  deck.innerHTML = '';
+  currentKeys().forEach((k, i) => deck.appendChild(keyEl(k, i)));
+}
+
+function keyEl(k, i) {
+  const el = document.createElement('div');
+  el.className = 'key';
+  if (!k) { el.classList.add('empty'); return el; }
+  if (k.flash === 'alert') el.classList.add('alert');
+  if (k.flash === 'ok') el.classList.add('ok');
+  el.title = [k.name, k.last].filter(Boolean).join(' — ');
+
+  const inner = [];
+  const label = k.title || (k.image ? '' : (k.name || ''));
+  if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
+  else if (k.icon) inner.push(`<div class="icon">${k.icon}</div>`);
+  if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
+  const badge = k.kind === 'plugin'
+    ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
+    : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';
+  inner.push(`<div class="badge">${esc(badge)}</div>`);
+  el.innerHTML = inner.join('');
+
+  let down = false;
+  el.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0) return;
+    down = true; el.classList.add('down');
+    if (k.kind === 'folder') { enterFolder(k.id); return; }
+    if (k.kind === 'builtin' && k.action === 'back') { leaveFolder(); return; }
+    send({ t: 'press', id: k.id, down: true });
+  });
+  el.addEventListener('mouseup', () => {
+    if (!down) return; down = false; el.classList.remove('down');
+    if (k.kind === 'folder') return;
+    if (k.kind === 'builtin' && k.action === 'back') return;
+    send({ t: 'press', id: k.id, down: false });
+  });
+  el.addEventListener('mouseleave', () => {
+    if (!down) return; down = false; el.classList.remove('down');
+    if (k.kind === 'folder') return;
+    if (k.kind === 'builtin' && k.action === 'back') return;
+    send({ t: 'press', id: k.id, down: false });
+  });
+  return el;
+}
+
+let __t = null;
+window.addEventListener('resize', () => {
+  clearTimeout(__t);
+  __t = setTimeout(render, 150);
+});
+
+boot();
+</script>
+</body>
+</html>

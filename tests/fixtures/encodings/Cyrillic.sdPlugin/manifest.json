@@ -1,0 +1,1 @@
+{"SDKVersion": 2, "Name": "Плагин Яндекс", "Version": "1.0.0", "Author": "Тест", "Description": "Кириллица в манифесте", "CodePath": "plugin.js", "Actions": [{"Name": "Кнопка", "UUID": "com.test.cyr.button", "States": [{}]}]}

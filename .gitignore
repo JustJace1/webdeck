@@ -1,0 +1,12 @@
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# local state / artefacts
+.demo/
+*.log
+profiles.json.local
+.DS_Store

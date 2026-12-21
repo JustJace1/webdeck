@@ -1,0 +1,132 @@
+{
+  "version": 2,
+  "settings": {
+    "obs": {
+      "host": "127.0.0.1",
+      "port": 4455,
+      "password": ""
+    }
+  },
+  "decks": [
+    {
+      "id": "main01",
+      "name": "Streaming",
+      "path": "streaming",
+      "grid": {
+        "cols": 5,
+        "rows": 3
+      },
+      "pages": [
+        {
+          "name": "Live",
+          "keys": [
+            {
+              "id": "k1",
+              "kind": "builtin",
+              "action": "obs.record.toggle",
+              "settings": {},
+              "title": "REC",
+              "image": null,
+              "state": 0,
+              "last": ""
+            },
+            {
+              "id": "k2",
+              "kind": "builtin",
+              "action": "obs.scene.set",
+              "settings": {
+                "scene": "Gameplay"
+              },
+              "title": "Gameplay",
+              "image": null,
+              "state": 0,
+              "last": ""
+            },
+            {
+              "id": "k3",
+              "kind": "multi",
+              "name": "Go live",
+              "icon": "\u26d3",
+              "settings": {},
+              "title": "Go live",
+              "image": null,
+              "state": 0,
+              "last": "",
+              "steps": [
+                {
+                  "action": {
+                    "kind": "builtin",
+                    "action": "app",
+                    "settings": {
+                      "app": "OBS"
+                    }
+                  },
+                  "delay": 0
+                },
+                {
+                  "action": {
+                    "kind": "builtin",
+                    "action": "url",
+                    "settings": {
+                      "url": "https://dashboard.twitch.tv"
+                    }
+                  },
+                  "delay": 2
+                }
+              ]
+            },
+            {
+              "id": "k4",
+              "kind": "folder",
+              "name": "Gear",
+              "icon": "\ud83d\udcc1",
+              "settings": {},
+              "title": "Gear",
+              "image": null,
+              "state": 0,
+              "last": "",
+              "keys": [
+                {
+                  "id": "k5",
+                  "kind": "builtin",
+                  "action": "back",
+                  "settings": {},
+                  "title": "Back",
+                  "image": null,
+                  "state": 0,
+                  "last": ""
+                },
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+              ]
+            },
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      ]
+    }
+  ],
+  "global_settings": {}
+}

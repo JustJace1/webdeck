@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>webdeck · decks</title>
+<link rel="stylesheet" href="/static/webdeck.css">
+<style>
+  main { max-width: 900px; margin: 0 auto; padding: 26px 18px 60px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .card h2 { margin: 0; font-size: 16px; }
+  .card .path { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .card .stats { font-size: 11px; color: #6d7583; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row.wrap { flex-wrap: wrap; }
+  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
+       margin: 26px 0 10px; }
+  input[type=text], input[type=number], input[type=file] {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: #0e1116; color: var(--text); font: 13px ui-monospace, Menlo, monospace;
+  }
+  input[type=text] { flex: 1; min-width: 140px; }
+  input[type=number] { width: 78px; }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="dot on"></span>
+  <h1>webdeck</h1>
+  <div class="spacer"></div>
+  <a class="btn small" href="/config">Configurator</a>
+</div>
+
+<main>
+  <div class="grid" id="cards"></div>
+
+  <h3>New deck</h3>
+  <div class="row wrap">
+    <input type="text" id="new-name" placeholder="Deck name (e.g. Streaming)">
+    <input type="text" id="new-path" placeholder="path (optional)">
+    <input type="number" id="new-cols" value="5" min="1" max="8" title="columns">
+    <input type="number" id="new-rows" value="3" min="1" max="8" title="rows">
+    <button class="primary" id="create">Create</button>
+  </div>
+  <p class="muted">The deck lives at <code>/&lt;path&gt;</code> — e.g. a deck named “Streaming” becomes <code>/streaming</code>.</p>
+
+  <h3>Import an existing Stream Deck profile</h3>
+  <div class="row wrap">
+    <input type="file" id="profile" accept=".streamDeckProfile,.zip">
+    <button class="ghost" id="import">Import</button>
+    <span class="muted" id="import-status"></span>
+  </div>
+  <p class="muted">Export from the Stream Deck app (Profile ▸ Export) and drop the file here.
+    Folders, multi-actions and any plugin actions you have installed are mapped; anything
+    it can't map becomes a placeholder key so you can see what's missing.</p>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+function toast(t) {
+  const el = $('#toast'); el.textContent = t; el.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+async function api(path, body, method) {
+  const res = await fetch(path, {
+    method: method || (body === undefined ? 'GET' : 'POST'),
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.status);
+  return data;
+}
+
+async function load() {
+  const decks = await api('/api/decks');
+  const wrap = $('#cards');
+  wrap.innerHTML = '';
+  if (!decks.length) wrap.innerHTML = '<p class="muted">No decks yet — create one below.</p>';
+  decks.forEach(d => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <h2>${esc(d.name)}</h2>
+      <div class="path">${esc(d.url)}</div>
+      <div class="stats">${d.grid.cols}×${d.grid.rows} · ${d.pages} page(s) · ${d.keys} keys used</div>
+      <div class="row">
+        <a class="btn small" href="${esc(d.url)}">Open</a>
+        <a class="btn small" href="/config/${esc(d.id)}">Configure</a>
+      </div>`;
+    wrap.appendChild(card);
+  });
+}
+
+$('#create').onclick = async () => {
+  try {
+    const deck = await api('/api/decks', {
+      name: $('#new-name').value || 'Deck',
+      path: $('#new-path').value || undefined,
+      cols: Number($('#new-cols').value) || 5,
+      rows: Number($('#new-rows').value) || 3,
+    });
+    toast(`created ${deck.name} at /${deck.path}`);
+    $('#new-name').value = ''; $('#new-path').value = '';
+    load();
+  } catch (e) { toast('error: ' + e.message); }
+};
+
+$('#import').onclick = async () => {
+  const file = $('#profile').files[0];
+  const out = $('#import-status');
+  if (!file) { out.textContent = 'pick a file first'; return; }
+  out.textContent = 'reading…';
+  try {
+    const buf = await file.arrayBuffer();
+    let binary = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    out.textContent = 'importing…';
+    const res = await api('/api/import', {
+      filename: file.name,
+      name: file.name.replace(/\.streamDeckProfile$/i, ''),
+      data: btoa(binary),
+    });
+    out.textContent = '';
+    toast(`imported ${res.deck.name}: ${res.stats.pages} page(s), ${res.stats.keys} keys` +
+          (res.stats.unmapped.length ? `, ${res.stats.unmapped.length} unmapped` : ''));
+    load();
+  } catch (e) {
+    out.textContent = '';
+    toast('import failed: ' + e.message);
+  }
+};
+
+load();
+</script>
+</body>
+</html>

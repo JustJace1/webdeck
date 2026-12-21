@@ -1,0 +1,261 @@
+# webdeck — Stream Decks in your browser
+
+Runs **several separate decks**, each on its own URL, with real `.sdPlugin`
+plugins, folders, multi-actions and a proper configurator. Python + Node, no
+pip packages, no kernel extensions, no disabled SIP.
+
+```bash
+cd webdeck
+python3 -m webdeck run --open      # picker at http://127.0.0.1:8090
+```
+
+MEDIA: docs/screenshot-deck.png · docs/screenshot-config.png · docs/screenshot-decks.png
+
+---
+
+## The three pages
+
+| Page | What it's for |
+|---|---|
+| `/` | **Deck picker** — every deck you have, with its URL. Also where you create decks and import profiles. |
+| `/<path>` | **The deck itself** — big keys, folder navigation, page tabs. This is what you open on a phone or a tablet. |
+| `/config` | **The configurator** — edit decks, pages, keys, folders, multi-actions, OBS connection. |
+
+They're deliberately separate: the deck page has no editing UI at all (nothing to
+mis-click while performing), and the configurator is where you build.
+
+## Several decks, each on its own path
+
+A deck named “Streaming” lives at `/streaming`; “Music” at `/music`. Paths are
+slugified and made unique (`music`, `music-2`), reserved words (`config`, `api`,
+`pi`, …) are avoided, and you can set the path by hand in the configurator
+(Deck settings). Each deck keeps its own grid size (up to 8×8), pages and keys.
+
+```bash
+python3 -m webdeck decks
+# Main            /main           5x3  1 page(s)   6 keys   (id 4a1f0c22)
+# Streaming Demo  /streaming-demo 5x3  2 page(s)  11 keys   (id 89e63d8d)
+```
+
+## Keys: the whole Stream Deck vocabulary
+
+| Type | What it does |
+|---|---|
+| **Button** | The base Stream Deck key: droppable, titleable, runs nothing. |
+| **Folder** | Opens a sub-deck of keys on the same grid; the deck shows a back bar, and a **Back** key inside leaves it. Folders nest as deep as you like. |
+| **Multi action** | Runs several actions in order, each with its own delay. Steps can be built-ins *or* plugin actions. |
+| **Back** | Leaves the current folder. |
+| **Built-in actions** | Label, Run command, Open app, Open URL, Media control, Volume, Keystroke, Switch page, plus the OBS set below. |
+| **Plugin actions** | Anything from an installed `.sdPlugin`, including its property inspector. |
+
+OBS is one action per operation (record/stream start-stop-toggle, replay save,
+virtual camera, scene, mute source, toggle source), with scene and source
+**dropdowns filled live from OBS**.
+
+## Importing profiles you already made
+
+In the app: **`/` → Import an existing Stream Deck profile**, pick the
+`.streamDeckProfile` you exported from Elgato's app. Or from the shell:
+
+```bash
+python3 -m webdeck import ~/Downloads/Streaming.streamDeckProfile
+python3 -m webdeck import ~/Downloads/Streaming.streamDeckProfile --dry-run
+```
+
+It reads the ZIP, finds the manifest that holds the pages, and maps:
+
+* pages (names kept) and key positions (`Coordinates` when the export has them,
+  otherwise keys are laid out in order),
+* **folders** (their child keys are read from the nested action dict),
+* **multi-actions** (steps + delays),
+* **Back**, open-app, open-URL, hotkey/text, media, volume, and
+* any action id belonging to an installed plugin, settings included.
+
+Anything it can't map is kept as a placeholder key carrying the original action
+id, and the import reports what it did:
+
+```
+imported 6 keys across 2 page(s) → /streaming-demo
+  note: used the key coordinates stored in the profile
+  note: unmapped Elgato profile action com.elgato.streamdeck.profile.switchprofile
+```
+
+If a real export parses oddly, `python3 -m webdeck import file --dry-run` shows
+the pages/stats/notes, and `POST /api/import/dump` lists the manifests and action
+ids it found — send me that and the mapping gets adjusted.
+
+## Built-in actions
+
+| Action | What it does |
+|---|---|
+| **OBS: Record toggle / Start / Stop** | one action each, so every key is single purpose |
+| **OBS: Stream toggle / Start / Stop** | ditto |
+| **OBS: Save replay** | flush the replay buffer |
+| **OBS: Virtual camera** | toggle virtual cam |
+| **OBS: Scene** | switch program scene (dropdown from OBS) |
+| **OBS: Mute source** | toggle mute on a source (dropdown from OBS) |
+| **OBS: Toggle source** | show/hide a source in a scene |
+| **Run command** | any shell command, foreground or background |
+| **Open app / Open URL** | `open -a` / default browser |
+| **Media control / Volume** | play-pause, next, previous / up, down, mute |
+| **Keystroke** | keys with ⌘⇧⌥⌃ to the frontmost app |
+| **Switch page**, **Label**, **Button**, **Back** | deck plumbing |
+
+OBS connection (host/port/password) lives in **one place**: the configurator's
+**OBS** button. The password is never sent back to the browser — the field says
+“stored — leave blank to keep”, and there's a *clear stored password* checkbox.
+
+## Plugins
+
+webdeck finds `*.sdPlugin` bundles in the Stream Deck app's own folder, so
+plugins you already installed appear with no copying:
+
+```
+~/Library/Application Support/com.elgato.StreamDeck/Plugins
+~/AppData/Roaming/Elgato/StreamDeck/Plugins
+~/.local/share/com.elgato.StreamDeck/Plugins
+./plugins
+~/.webdeck/plugins
+```
+
+plus `--plugin-dir <dir>` (repeatable). Plugins are launched the way the real app
+launches them (`-port -pluginUUID -registerEvent -info`), speak the same
+WebSocket protocol, and their property inspectors load in an iframe with
+`connectElgatoStreamDeckSocket()` injected.
+
+```bash
+python3 -m webdeck plugins     # what was found, with action UUIDs
+```
+
+Manifests are read in whatever encoding the author saved them in (UTF-8 with or
+without BOM, UTF-16/32, cp1251, cp1252). A bundle that still cannot be parsed is
+skipped — never fatal — and reported with the reason and a hex preview:
+
+```
+[plugins] skipping Empty.sdPlugin: …/manifest.json: manifest is empty (0 bytes)
+[plugins] skipping Bad.sdPlugin:   …/manifest.json: not valid JSON in any known
+          encoding (…); first bytes: 00 01 02 6e 6f 74 20 6a 73 6f 6e
+```
+
+**Marketplace plugins ship a binary manifest.** Some bundles (OBS Studio,
+PTZOptics Control, …) have a `manifest.json` that starts with the bytes
+`ELGATO` — a container, not JSON, and its payload may be encrypted. webdeck
+detects that and says so instead of failing to parse. Two ways to fix it:
+
+```bash
+# 1. best: read the plain JSON out of the plugin's own installer (.streamDeckPlugin
+#    is just a zip) and drop it next to the binary one as a sidecar
+python3 -m webdeck manifest ~/Downloads/com.elgato.obsstudio.streamDeckPlugin \
+        --write --into "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.elgato.obsstudio.sdPlugin"
+
+# 2. or inspect what we can recover from the container itself
+python3 -m webdeck manifest <path/to/plugin.sdPlugin>
+```
+
+A `manifest.webdeck.json` in the bundle always wins over `manifest.json`, so the
+original install stays untouched. If neither works (encrypted payload and no
+installer), the plugin simply doesn't load — its keys stay as placeholders.
+
+If a bundle is skipped, `python3 -m webdeck plugins` lists it under
+“skipped (unreadable)”; paste that line (the hex helps) and the reader gets
+extended.
+
+## Options
+
+```
+python3 -m webdeck run [--host 127.0.0.1] [--port 8090] [--ws-port 8091]
+                       [--token SECRET] [--config PATH] [--plugin-dir DIR]
+                       [--open] [-v]
+python3 -m webdeck decks | plugins | actions | manifest | doctor | selftest
+python3 -m webdeck import FILE [--name N] [--path P] [--dry-run]
+```
+
+## Use it from your phone or another machine
+
+```bash
+python3 -m webdeck run --host 0.0.0.0 --token "$(python3 -c 'import secrets;print(secrets.token_urlsafe(12))')"
+```
+
+It prints the addresses you can actually open, LAN IP first (never `0.0.0.0`):
+
+```
+[webdeck] open this on your phone / another machine:
+[webdeck] UI           http://192.168.1.20:8090/?t=<token>
+[webdeck]              http://127.0.0.1:8090/?t=<token> (this machine)
+```
+
+Open the LAN one once and it sets a cookie. **Always pass `--token` when binding to `0.0.0.0`**: a `Run command` key
+is code execution for anyone who can load the page. Local plugin processes and
+same-machine browsers are exempt (they're loopback); remote browsers aren't.
+`webdeck doctor --host 0.0.0.0` warns if you forget.
+
+Keys resize to the viewport (52–104 px), so a phone in landscape is a usable
+deck. Plain HTTP on the LAN, no TLS — trusted networks only.
+
+## Config file
+
+`~/.webdeck/profiles.json`, plain JSON:
+
+```json
+{
+  "version": 2,
+  "settings": { "obs": { "host": "127.0.0.1", "port": 4455, "password": "…" } },
+  "decks": [
+    { "id": "a1b2", "name": "Streaming", "path": "streaming",
+      "grid": { "cols": 5, "rows": 3 },
+      "pages": [ { "name": "Live", "keys": [ … ] } ] }
+  ]
+}
+```
+
+A key is `{"kind": "builtin"|"plugin"|"folder"|"multi", …}` — folders carry a
+`keys` array of the same shape, multi-actions carry `steps`. v1 configs (pages at
+the top level) are migrated automatically on load.
+
+## How it works
+
+```
+browser ──HTTP──▶ webdeck HTTP  (picker, deck, configurator, /api, /pi, assets)
+   ▲                  │
+   └──WebSocket───────┤  per-client deck state + navigation hints
+                      ├─▶ plugin processes (node) via the Stream Deck WS protocol
+                      └─▶ runtime: decks, pages, folders, multi, action execution
+                              └─▶ built-ins (shell, osascript, obs-websocket)
+```
+
+`webdeck/ws.py` is a hand-rolled RFC 6455 implementation (server + client, the
+client also being the OBS transport), `webdeck/plugins.py` is the plugin host,
+`webdeck/importer.py` the profile importer.
+
+## Limits
+
+* Keys only — no dials/touch-strip UI, so `Stream Deck +` plugins only get their
+  key actions.
+* One action per key (multi-actions are the way to chain).
+* No drag-and-drop of `.streamDeckProfile` onto a key; import creates a deck.
+* Plugin installs are folder copies, not the plugin store.
+* Plugin `willAppear` fires when a key is added or its deck shown, not at launch.
+
+## Tests
+
+```bash
+python3 -m webdeck selftest      # 154 tests, ~34s
+```
+
+Coverage: WebSocket framing/handshake/fragmentation, plugin manifests in odd
+encodings (UTF-8/16/32, cp1251) including Elgato's binary `ELGATO` container and
+sidecar overrides, a **real Node plugin** end-to-end (press → setTitle/setImage → PI
+push), every OBS operation plus a fake obs-websocket server, the settings API
+(password masking, `__clear__`), multi-deck CRUD and routing, folders (nested
+two deep, back navigation, state), multi-actions (order, delays, plugin steps),
+profile import in all three manifest shapes (zip, directory, bare JSON, folders,
+multi-actions, hotkeys, unmapped ids), token auth for LAN use, and the HTTP API.
+
+### Not verified yet
+
+* Import against a profile exported by *your* Stream Deck app — the parser
+  handles the three manifest shapes seen in the wild, but Elgato's exports vary;
+  `--dry-run` / `/api/import/dump` are there to close that gap in one round trip.
+* macOS-only built-ins (`osascript` media/volume/keystroke, `open -a`) were
+  exercised on their Linux fallbacks.
+* OBS actions against a real OBS instance (protocol-accurate fake only).

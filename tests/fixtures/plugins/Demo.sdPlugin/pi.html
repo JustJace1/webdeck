@@ -1,0 +1,4 @@
+<!DOCTYPE html><html><body><h1>Demo PI</h1><div id="msg">waiting</div><script>
+let ws=null, uuid=null;
+function connectElgatoStreamDeckSocket(port, id, registerEvent, info, actionInfo){ uuid=id; ws=new WebSocket("ws://127.0.0.1:"+port); ws.onopen=()=>ws.send(JSON.stringify({event:registerEvent,uuid:id})); ws.onmessage=(ev)=>{const m=JSON.parse(ev.data); if(m.event==="sendToPropertyInspector"){document.getElementById("msg").textContent="count "+m.payload.count;}};}
+</script></body></html>
