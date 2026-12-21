@@ -340,6 +340,16 @@ class Runtime:
         self._view_cache[cache_key] = (time.time(), data)
         return data
 
+    def view_status(self, index):
+        """Why a tile has (or hasn't) got a picture — for the wall's error text."""
+        try:
+            data = self.view_frame(index)
+        except KeyError as exc:
+            return {"ok": False, "error": str(exc).strip("'")}
+        except Exception as exc:                 # noqa: BLE001 - shown to the user
+            return {"ok": False, "error": str(exc) or exc.__class__.__name__}
+        return {"ok": True, "bytes": len(data)}
+
     def ptz_settings(self):
         return self.config.get("settings", {}).get("ptz", {}) or {}
 

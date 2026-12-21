@@ -102,6 +102,9 @@ function tileEl(tile, index) {
         let m = el.querySelector('.msg');
         if (!m) { m = document.createElement('div'); m.className = 'msg'; el.appendChild(m); }
         m.textContent = 'stream dropped — retrying';
+        fetch(`/api/view-status/${index}`).then(r => r.json()).then((j) => {
+          if (j.error) { m.textContent = 'stream failed'; m.title = j.error; }
+        }).catch(() => {});
         clearTimeout(retry);
         retry = setTimeout(connect, 2500);
       };
@@ -137,7 +140,7 @@ function tileEl(tile, index) {
           msg.textContent = 'no signal';
           el.appendChild(msg);
           // ask the server why, and put the real reason on the tile
-          fetch(url).then(r => r.json()).then((j) => {
+          fetch(`/api/view-status/${index}`).then(r => r.json()).then((j) => {
             const why = String(j.error || 'unknown');
             const short = why.length > 110 ? why.slice(0, 107) + '…' : why;
             msg.innerHTML = `no signal<br><span class="why">${esc(short)}</span>`;

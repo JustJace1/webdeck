@@ -454,6 +454,12 @@ class App:
                     if kind == "rtsp":
                         return self._stream_rtsp(url)
                     return self._json({"error": "that tile isn't a stream"}, 400)
+                if path.startswith("/api/view-status/"):
+                    name = path.split("/")[-1].split(".")[0]
+                    try:
+                        return self._json(app.runtime.view_status(int(name)))
+                    except ValueError:
+                        return self._json({"ok": False, "error": "bad tile"}, 400)
                 if path.startswith("/api/view/"):
                     name = path.split("/")[-1].split(".")[0]
                     try:

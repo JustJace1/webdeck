@@ -406,8 +406,18 @@ class Camera:
                 problems.append(f"{candidate} → HTTP {exc.code}{hint}")
             except (urllib.error.URLError, OSError) as exc:
                 problems.append(f"{candidate} → {exc}")
-        message = (f"no JPEG from {self.host}:{self.security_port()} — "
-                   + "; ".join(problems))
+        # one identical reason for every path is a connection/auth problem, not
+        # twelve different ones — say it once
+        reasons = {p.split(" → ", 1)[1] for p in problems if " → " in p}
+        if len(reasons) == 1 and len(problems) > 1:
+            only = reasons.pop()
+            detail = (f"{only} on every path" if "refused" in only
+                      or "timed out" in only else only)
+            message = (f"no JPEG from {self.host}:{self.security_port()} — {detail}"
+                       f" (tried {len(problems)} paths, first {tried[0]})")
+        else:
+            message = (f"no JPEG from {self.host}:{self.security_port()} — "
+                       + "; ".join(problems))
         _snapshot_fail[key] = (time.time(), message)
         raise PTZError(message)
 

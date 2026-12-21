@@ -192,6 +192,55 @@ class TestViewTiles(Base):
         self.assertEqual(len(self.fake.requests), first, "second call should be cached")
 
 
+class TestViewStatus(unittest.TestCase):
+    """The wall asks why a tile is blank, so the reason lands on the tile."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        ptz.reset_snapshot_cache()
+        cls.cam = FakeHTTPCamera()
+        cls.app = App(port=0, config_path=os.path.join(cls.tmp, "p.json"),
+                      quiet=True, watch_obs=False)
+        cls.app.runtime.update_global_settings({
+            "ptz": {"cameras": [{"host": "127.0.0.1", "port": cls.cam.port,
+                                 "protocol": "http",
+                                 "web_port": cls.cam.port}]},
+            "views": {"tiles": [{"label": "ok", "kind": "ptz", "target": "1"}]}})
+        cls.app.start()
+        cls.base = f"http://127.0.0.1:{cls.app.http.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.stop()
+        cls.cam.close()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def get(self, path):
+        with urllib.request.urlopen(self.base + path, timeout=10) as resp:
+            return json.loads(resp.read())
+
+    def point_at(self, port):
+        ptz.reset_snapshot_cache()
+        self.app.runtime.update_global_settings({
+            "ptz": {"cameras": [{"host": "127.0.0.1", "port": port,
+                                 "protocol": "http", "web_port": port}]}})
+
+    def test_working_tile_reports_ok(self):
+        self.point_at(self.cam.port)
+        self.assertTrue(self.get("/api/view-status/0")["ok"])
+
+    def test_broken_tile_reports_the_reason(self):
+        self.point_at(9)
+        try:
+            out = self.get("/api/view-status/0")
+        finally:
+            self.point_at(self.cam.port)
+        self.assertFalse(out["ok"])
+        self.assertTrue(out["error"].strip())
+        self.assertIn("127.0.0.1", out["error"])
+
+
 class TestStreams(unittest.TestCase):
     """MJPEG proxying and the RTSP relay (with a stand-in for ffmpeg)."""
 
