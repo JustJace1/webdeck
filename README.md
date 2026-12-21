@@ -156,6 +156,11 @@ second, with a red dot when a feed stops answering.
 
 MEDIA: docs/shot-cameras-wall.png
 
+Stills (`obs`, `ptz`) refresh about once a second; `mjpeg` and `rtsp` tiles are a
+single long request and play as video, reconnecting themselves if the camera
+drops. Use `python3 -m webdeck snapshot <ip>` to see which of the three a camera
+actually offers — it prints still paths and flags any multipart stream it finds.
+
 Set the tiles in **Cameras** in the configurator — a label plus either:
 
 - **OBS source** — any source or scene name; the frame comes from OBS itself
@@ -163,7 +168,14 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
   cameras added as video-capture sources.
 - **PTZ camera** — one of the cameras from the PTZ panel; the frame comes straight
   from the camera's own `/snapshot.jpg` (or a `snapshot.cgi` variant), so it works
-  without OBS running.
+  without OBS running. Polled stills, ~1/s.
+- **MJPEG stream** — a camera URL like `http://192.168.1.185/mjpg/video.mjpg`.
+  Real video: browsers play `multipart/x-mixed-replace` natively, so this is
+  proxied straight through with no transcoding.
+- **RTSP stream** — an `rtsp://…` URL. Browsers can't play RTSP, so the server
+  relays it through **ffmpeg** into MJPEG (`ffmpeg` must be installed — `brew
+  install ffmpeg`; override the binary with `WEBDECK_FFMPEG` or the
+  `settings.views.ffmpeg` config key).
 
 Not every camera serves `/snapshot.jpg`. Find its still URL with:
 

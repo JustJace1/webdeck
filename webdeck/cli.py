@@ -35,7 +35,7 @@ def _local_addresses():
         pass
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
+            ip = str(info[4][0])
             if not ip.startswith("127.") and ip not in out:
                 out.append(ip)
     except OSError:
@@ -326,8 +326,11 @@ def cmd_snapshot(args):
     results = ptz.probe_snapshots(args.host, args.port,
                                   user=args.user, password=args.password)
     working = [r for r in results if r["ok"]]
+    streams = [r for r in results if r.get("stream")]
     for r in results:
-        if r["ok"]:
+        if r.get("stream"):
+            mark, detail = "▶", f"{r['type']} — a live stream"
+        elif r["ok"]:
             mark, detail = "✓", f"{r['type']} · {r['bytes']} bytes"
         elif r.get("error"):
             mark, detail = "·", r["error"]
@@ -335,7 +338,11 @@ def cmd_snapshot(args):
             mark, detail = "·", f"{r['status']} {r['type']}"
         print(f"  {mark} {r['path']:<45} {detail}")
 
-    if not working:
+    if streams:
+        print(f"\nLive stream found: {streams[0]['path']}")
+        print("Add it as an **MJPEG stream** tile in the configurator (Settings ▸ "
+              "Cameras) — the browser plays multipart MJPEG natively.")
+    if not working and not streams:
         print("\nNo still image found. The camera may only offer a video stream "
               "(RTSP/MJPEG) — check its web UI for a 'snapshot' or 'picture' path "
               "and pass it with --path via the configurator's snapshot field.")

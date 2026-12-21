@@ -267,7 +267,7 @@ class Runtime:
             return tile
         tile["label"] = str(raw.get("label") or "").strip()[:24]
         kind = str(raw.get("kind") or "obs").strip().lower()
-        tile["kind"] = kind if kind in ("obs", "ptz") else "obs"
+        tile["kind"] = kind if kind in ("obs", "ptz", "mjpeg", "rtsp") else "obs"
         tile["target"] = str(raw.get("target") or "").strip()
         return tile
 
@@ -280,6 +280,35 @@ class Runtime:
 
     def view_tiles(self):
         return list((self.config.get("settings", {}).get("views") or {}).get("tiles") or [])
+
+    def view_tile(self, index):
+        tiles = self.view_tiles()
+        if not (0 <= int(index) < len(tiles)):
+            raise KeyError("no such preview tile")
+        return tiles[int(index)]
+
+    def ffmpeg_path(self):
+        """ffmpeg for RTSP tiles: env, then config, then PATH."""
+        import shutil as _shutil
+        for candidate in (os.environ.get("WEBDECK_FFMPEG"),
+                          (self.config.get("settings", {}).get("views") or {})
+                          .get("ffmpeg"), "ffmpeg"):
+            if not candidate:
+                continue
+            found = _shutil.which(candidate) or (candidate
+                                                 if os.path.exists(candidate) else None)
+            if found:
+                return found
+        return None
+
+    def stream_target(self, index):
+        """(kind, url) for a live-stream tile, or (None, None)."""
+        tile = self.view_tile(index)
+        if tile.get("kind") in ("mjpeg", "rtsp"):
+            target = (tile.get("target") or "").strip()
+            if target:
+                return tile["kind"], target
+        return None, None
 
     def view_frame(self, index, width=640):
         """A JPEG for preview tile `index`, fetched from OBS or the camera."""

@@ -921,12 +921,17 @@ $('#views-settings').onclick = async () => {
         <input type="text" id="tile-label-${n}" value="${esc(tile.label || '')}" placeholder="label">
         <select id="tile-kind-${n}">
           <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
-          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
+          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera (still)</option>
+          <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG stream</option>
+          <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP stream</option>
         </select>
-        <select id="tile-target-${n}">
+        <select id="tile-target-${n}" ${kind === 'mjpeg' || kind === 'rtsp' ? 'style="display:none"' : ''}>
           <option value="">—</option>
           ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
         </select>
+        <input type="text" id="tile-url-${n}" value="${kind === 'mjpeg' || kind === 'rtsp' ? esc(tile.target || '') : ''}"
+               placeholder="${kind === 'rtsp' ? 'rtsp://user:pass@192.168.1.185/stream1' : 'http://192.168.1.185/mjpg/video.mjpg'}"
+               ${kind === 'mjpeg' || kind === 'rtsp' ? '' : 'style="display:none"'}>
         <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
       </div>
       <div class="cam-out" id="tile-out-${n}"></div>`);
@@ -945,11 +950,15 @@ $('#views-settings').onclick = async () => {
   const collect = () => {
     const out = [];
     for (let n = 0; n < MAX_TILES; n++) {
-      const target = ($(`#tile-target-${n}`) || {}).value || '';
+      const kind = ($(`#tile-kind-${n}`) || {}).value || 'obs';
+      const live = kind === 'mjpeg' || kind === 'rtsp';
+      const target = live
+        ? (($(`#tile-url-${n}`) || {}).value || '').trim()
+        : (($(`#tile-target-${n}`) || {}).value || '');
       if (!target) continue;
       out.push({
         label: ($(`#tile-label-${n}`) || {}).value || '',
-        kind: ($(`#tile-kind-${n}`) || {}).value || 'obs',
+        kind,
         target,
       });
     }
@@ -999,9 +1008,18 @@ $('#views-settings').onclick = async () => {
     $(`#tile-kind-${n}`).onchange = (ev) => {
       const kind = ev.target.value;
       const sel = $(`#tile-target-${n}`);
-      const current = sel.value;
-      sel.innerHTML = '<option value="">—</option>' + optionsFor(kind)
-        .map(o => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      const urlBox = $(`#tile-url-${n}`);
+      const live = kind === 'mjpeg' || kind === 'rtsp';
+      sel.style.display = live ? 'none' : '';
+      urlBox.style.display = live ? '' : 'none';
+      urlBox.placeholder = kind === 'rtsp'
+        ? 'rtsp://user:pass@192.168.1.185/stream1'
+        : 'http://192.168.1.185/mjpg/video.mjpg';
+      if (!live) {
+        const current = sel.value;
+        sel.innerHTML = '<option value="">—</option>' + optionsFor(kind)
+          .map(o => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      }
     };
   }
 };

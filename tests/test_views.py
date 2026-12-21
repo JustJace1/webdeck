@@ -192,6 +192,100 @@ class TestViewTiles(Base):
         self.assertEqual(len(self.fake.requests), first, "second call should be cached")
 
 
+class TestStreams(unittest.TestCase):
+    """MJPEG proxying and the RTSP relay (with a stand-in for ffmpeg)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        cls.tmp = tempfile.mkdtemp()
+        jpeg = b"\xff\xd8STREAMJPEG\xff\xd9"
+        part = (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                + str(len(jpeg)).encode() + b"\r\n\r\n" + jpeg + b"\r\n")
+
+        class Cam(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type",
+                                 "multipart/x-mixed-replace; boundary=frame")
+                self.end_headers()
+                for _ in range(3):
+                    self.wfile.write(part)
+
+            def log_message(self, *a):
+                pass
+
+        cls.cam = ThreadingHTTPServer(("127.0.0.1", 0), Cam)
+        cls.cam.daemon_threads = True
+        threading.Thread(target=cls.cam.serve_forever, daemon=True).start()
+        cam_url = f"http://127.0.0.1:{cls.cam.server_address[1]}/mjpg/video.mjpg"
+
+        os.environ["WEBDECK_FFMPEG"] = "/tmp/fake-ffmpeg.py"
+        cls.app = App(port=0, config_path=os.path.join(cls.tmp, "p.json"),
+                      quiet=True, watch_obs=False)
+        cls.app.runtime.update_global_settings({"views": {"tiles": [
+            {"label": "Mjpeg", "kind": "mjpeg", "target": cam_url},
+            {"label": "Rtsp", "kind": "rtsp", "target": "rtsp://127.0.0.1/x"},
+            {"label": "Still", "kind": "obs", "target": "Camera"},
+        ]}})
+        cls.app.start()
+        cls.base = f"http://127.0.0.1:{cls.app.http.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.stop()
+        cls.cam.shutdown()
+        cls.cam.server_close()
+        os.environ.pop("WEBDECK_FFMPEG", None)
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def read_some(self, path, limit=4096):
+        with urllib.request.urlopen(self.base + path, timeout=10) as resp:
+            return resp.status, resp.headers.get("Content-Type"), resp.read(limit)
+
+    def test_mjpeg_is_proxied(self):
+        status, ctype, body = self.read_some("/api/stream/0.mjpg")
+        self.assertEqual(status, 200)
+        self.assertIn("multipart/x-mixed-replace", ctype or "")
+        self.assertIn(b"STREAMJPEG", body)
+
+    def test_rtsp_is_relayed_through_ffmpeg(self):
+        status, ctype, body = self.read_some("/api/stream/1.mjpg")
+        self.assertEqual(status, 200)
+        self.assertIn("multipart/x-mixed-replace", ctype or "")
+        self.assertIn(b"\xff\xd8", body, body[:60])
+
+    def test_a_still_tile_is_not_a_stream(self):
+        try:
+            status, _ctype, body = self.read_some("/api/stream/2.mjpg")
+        except urllib.error.HTTPError as exc:
+            status, body = exc.code, exc.read()
+        self.assertEqual(status, 400)
+        self.assertIn(b"isn't a stream", body)
+
+    def test_missing_tile_is_404(self):
+        try:
+            status, _ctype, _body = self.read_some("/api/stream/9.mjpg")
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        self.assertEqual(status, 404)
+
+    def test_rtsp_without_ffmpeg_says_so(self):
+        os.environ["WEBDECK_FFMPEG"] = "/nonexistent/ffmpeg"
+        try:
+            try:
+                status, _ctype, body = self.read_some("/api/stream/1.mjpg")
+            except urllib.error.HTTPError as exc:
+                status, body = exc.code, exc.read()
+            self.assertEqual(status, 502)
+            self.assertIn(b"ffmpeg", body)
+        finally:
+            os.environ["WEBDECK_FFMPEG"] = "/tmp/fake-ffmpeg.py"
+
+
 class TestViewEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

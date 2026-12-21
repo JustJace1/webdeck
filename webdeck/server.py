@@ -18,8 +18,11 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import subprocess
 import sys
 import threading
+import time
+import urllib.request
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -312,6 +315,80 @@ class App:
                     ctype += "; charset=utf-8"
                 self._send(200, data, ctype)
 
+            # -- live streams (camera MJPEG, or RTSP relayed by ffmpeg) ------
+            def _stream_mjpeg(self, url):
+                try:
+                    upstream = urllib.request.urlopen(url, timeout=10)
+                except Exception as exc:             # noqa: BLE001
+                    return self._json({"error": f"cannot open the stream: {exc}"}, 502)
+                ctype = (upstream.headers.get("Content-Type")
+                         or "multipart/x-mixed-replace; boundary=frame")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    while True:
+                        chunk = upstream.read(8192)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        upstream.close()
+                    except Exception:                # noqa: BLE001
+                        pass
+                return True
+
+            def _stream_rtsp(self, url):
+                ffmpeg = app.runtime.ffmpeg_path()
+                if not ffmpeg:
+                    return self._json({
+                        "error": "RTSP needs ffmpeg — install it (brew install "
+                                 "ffmpeg) or set WEBDECK_FFMPEG"}, 502)
+                cmd = [ffmpeg, "-nostdin", "-loglevel", "error"]
+                if url.lower().startswith("rtsp://"):
+                    cmd += ["-rtsp_transport", "tcp"]
+                cmd += ["-i", url, "-an", "-vf", "scale=-2:480", "-r", "12",
+                        "-q:v", "7", "-f", "mpjpeg", "-"]
+                try:
+                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL, bufsize=0)
+                except OSError as exc:
+                    return self._json({"error": f"cannot run ffmpeg: {exc}"}, 502)
+                try:
+                    first = proc.stdout.read(8192)
+                    if not first:
+                        return self._json({
+                            "error": "ffmpeg produced no video — check the rtsp URL "
+                                     "and its user:pass@ part"}, 502)
+                    boundary = "--ffmpeg"
+                    for line in first.split(b"\n")[:4]:
+                        if line.startswith(b"--"):
+                            boundary = line.strip().decode("latin-1")
+                            break
+                    self.send_response(200)
+                    self.send_header("Content-Type",
+                                     f"multipart/x-mixed-replace; boundary={boundary}")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(first)
+                    while True:
+                        chunk = proc.stdout.read(8192)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        proc.kill()
+                    except Exception:                # noqa: BLE001
+                        pass
+                return True
+
             def _body(self):
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length) if length else b"{}"
@@ -363,6 +440,20 @@ class App:
                     return self._json(app.runtime.clipboard_info())
                 if path == "/api/views":
                     return self._json({"tiles": app.runtime.view_tiles()})
+                if path.startswith("/api/stream/"):
+                    name = path.split("/")[-1].split(".")[0]
+                    try:
+                        index = int(name)
+                        kind, url = app.runtime.stream_target(index)
+                    except KeyError:
+                        return self._json({"error": "no such tile"}, 404)
+                    except ValueError:
+                        return self._json({"error": "bad tile"}, 400)
+                    if kind == "mjpeg":
+                        return self._stream_mjpeg(url)
+                    if kind == "rtsp":
+                        return self._stream_rtsp(url)
+                    return self._json({"error": "that tile isn't a stream"}, 400)
                 if path.startswith("/api/view/"):
                     name = path.split("/")[-1].split(".")[0]
                     try:

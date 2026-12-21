@@ -79,9 +79,37 @@ function tileEl(tile, index) {
   img.alt = tile.label || `camera ${index + 1}`;
   const label = document.createElement('div');
   label.className = 'label';
-  label.innerHTML = `<span class="dot"></span><span>${esc(tile.label || (tile.kind === 'ptz' ? 'camera ' + tile.target : tile.target) || 'camera ' + (index + 1))}</span>`;
+  const auto = tile.kind === 'ptz' ? 'camera ' + tile.target : (tile.target || 'camera');
+  label.innerHTML = `<span class="dot"></span><span>${esc(tile.label || auto)}</span>`;
   el.appendChild(img);
   el.appendChild(label);
+
+  // mjpeg / rtsp tiles are one long <img> request, not a poll
+  if (tile.kind === 'mjpeg' || tile.kind === 'rtsp') {
+    let retry = null;
+    const connect = () => {
+      el.classList.remove('live', 'error');
+      const msg = el.querySelector('.msg');
+      if (msg) msg.textContent = 'connecting…';
+      img.onload = () => {
+        el.classList.add('live');
+        el.classList.remove('error');
+        const m = el.querySelector('.msg'); if (m) m.remove();
+      };
+      img.onerror = () => {
+        el.classList.remove('live');
+        el.classList.add('error');
+        let m = el.querySelector('.msg');
+        if (!m) { m = document.createElement('div'); m.className = 'msg'; el.appendChild(m); }
+        m.textContent = 'stream dropped — retrying';
+        clearTimeout(retry);
+        retry = setTimeout(connect, 2500);
+      };
+      img.src = `/api/stream/${index}.mjpg?t=${Date.now()}`;
+    };
+    connect();
+    return el;
+  }
 
   let last = 0, failures = 0, timer = null, stopped = false;
 
