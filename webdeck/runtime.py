@@ -53,6 +53,7 @@ class Runtime:
         self.on_change = on_change
         self.lock = threading.RLock()
         self.pis: dict[str, object] = {}          # instance id -> PI websocket
+        self.clipboard = None                     # copied key, for paste
         self.log: list[str] = []
         self.config = self._default_config()
         self.load()
@@ -533,6 +534,65 @@ class Runtime:
         if inst and inst.get("kind") == "plugin":
             self._send_plugin(inst, "willDisappear", self._appear_payload(inst))
         self.notify()
+
+    # -- copy / paste ----------------------------------------------------
+    def _clone_key(self, spec):
+        """Deep copy with fresh ids (folder children included, or ids collide)."""
+        clone = json.loads(json.dumps(spec))
+
+        def reid(node):
+            if not isinstance(node, dict):
+                return node
+            node["id"] = uuid.uuid4().hex[:8]
+            node["state"] = 0
+            node["last"] = ""
+            node.pop("flash", None)
+            node.pop("flash_at", None)
+            for child in node.get("keys") or []:
+                reid(child)
+            return node
+
+        return reid(clone)
+
+    def clipboard_info(self):
+        clip = self.clipboard
+        if not clip:
+            return {"has": False}
+        label = (clip.get("title") or clip.get("name")
+                 or clip.get("action") or "key")
+        return {"has": True, "label": label, "kind": clip.get("kind")}
+
+    def copy_key(self, deck_id, page_index, path, index):
+        with self.lock:
+            _deck, keys = self._keys_at(deck_id, page_index, path)
+            if not (0 <= int(index) < len(keys)):
+                raise IndexError("key out of range")
+            inst = keys[int(index)]
+            if not inst:
+                raise ValueError("that key is empty")
+            self.clipboard = json.loads(json.dumps(inst))
+        return self.clipboard_info()
+
+    def paste_key(self, deck_id, page_index, path, index):
+        if not self.clipboard:
+            raise ValueError("nothing has been copied yet")
+        with self.lock:
+            deck, keys = self._keys_at(deck_id, page_index, path)
+            if not (0 <= int(index) < len(keys)):
+                raise IndexError("key out of range")
+            inst = self._clone_key(self.clipboard)
+            if inst.get("kind") == "folder":
+                size = deck["grid"]["cols"] * deck["grid"]["rows"]
+                kids = inst.setdefault("keys", [])
+                if len(kids) < size:
+                    kids.extend([None] * (size - len(kids)))
+                elif len(kids) > size:
+                    del kids[size:]
+            keys[int(index)] = inst
+            self.save()
+        self._activate(inst, deck)
+        self.notify()
+        return inst
 
     def move_key(self, deck_id, page_index, path, src, dst):
         """Swap two slots of the current page/folder.

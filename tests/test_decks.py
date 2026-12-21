@@ -220,6 +220,112 @@ class TestKeys(DeckCase):
         _s, cfg = self.call(f"/api/deck/{deck['id']}")
         self.assertEqual(cfg["pages"][0]["keys"][2]["title"], "same")
 
+    # -- copy / paste -----------------------------------------------------
+    def test_copy_and_paste_onto_an_empty_key(self):
+        deck = self.new_deck("Clip1")
+        self.call("/api/key", {"deck": deck["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "Hello"}}})
+        status, clip = self.call("/api/key/copy", {"deck": deck["id"], "index": 0})
+        self.assertEqual(status, 200, clip)
+        self.assertTrue(clip["has"])
+        self.assertEqual(clip["label"], "Hello")
+
+        status, pasted = self.call("/api/key/paste", {"deck": deck["id"], "index": 6})
+        self.assertEqual(status, 200, pasted)
+        self.assertEqual(pasted["title"], "Hello")
+
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        keys = cfg["pages"][0]["keys"]
+        self.assertEqual(keys[6]["title"], "Hello")
+        self.assertEqual(keys[6]["settings"], {"title": "Hello"})
+        self.assertNotEqual(keys[0]["id"], keys[6]["id"], "ids must differ")
+
+    def test_paste_replaces_an_occupied_key(self):
+        deck = self.new_deck("Clip2")
+        self.call("/api/key", {"deck": deck["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "src"}}})
+        self.call("/api/key", {"deck": deck["id"], "index": 1,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "victim"}}})
+        self.call("/api/key/copy", {"deck": deck["id"], "index": 0})
+        self.call("/api/key/paste", {"deck": deck["id"], "index": 1})
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        self.assertEqual(cfg["pages"][0]["keys"][1]["title"], "src")
+
+    def test_paste_after_reload_of_the_page_is_independent(self):
+        """Two pastes must not share state with each other or the original."""
+        deck = self.new_deck("Clip3")
+        self.call("/api/key", {"deck": deck["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "orig"}}})
+        self.call("/api/key/copy", {"deck": deck["id"], "index": 0})
+        self.call("/api/key/paste", {"deck": deck["id"], "index": 1})
+        self.call("/api/key/settings", {"deck": deck["id"], "index": 1,
+                                        "settings": {"title": "changed"}})
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        keys = cfg["pages"][0]["keys"]
+        self.assertEqual(keys[0]["title"], "orig")
+        self.assertEqual(keys[1]["title"], "changed")
+
+    def test_folder_copy_gets_fresh_child_ids(self):
+        deck = self.new_deck("Clip4")
+        status, folder = self.call("/api/key", {
+            "deck": deck["id"], "index": 2,
+            "spec": {"kind": "folder", "name": "Gear"}})
+        fid = folder["id"]
+        self.call("/api/key", {"deck": deck["id"], "path": [fid], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "inner"}}})
+        self.call("/api/key/copy", {"deck": deck["id"], "index": 2})
+        status, pasted = self.call("/api/key/paste", {"deck": deck["id"], "index": 4})
+        self.assertEqual(status, 200, pasted)
+        _s, cfg = self.call(f"/api/deck/{deck['id']}")
+        keys = cfg["pages"][0]["keys"]
+        self.assertEqual(keys[4]["kind"], "folder")
+        self.assertEqual(keys[4]["name"], "Gear")
+        self.assertNotEqual(keys[4]["id"], keys[2]["id"])
+        children = [k for k in keys[4]["keys"] if k]
+        self.assertEqual(children[0]["title"], "inner")
+        self.assertNotEqual(children[0]["id"], keys[2]["keys"][0]["id"])
+
+    def test_paste_across_decks(self):
+        a = self.new_deck("ClipA")
+        b = self.new_deck("ClipB")
+        self.call("/api/key", {"deck": a["id"], "index": 0,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "shared"}}})
+        self.call("/api/key/copy", {"deck": a["id"], "index": 0})
+        self.call("/api/key/paste", {"deck": b["id"], "index": 3})
+        _s, cfg = self.call(f"/api/deck/{b['id']}")
+        self.assertEqual(cfg["pages"][0]["keys"][3]["title"], "shared")
+
+    def test_copy_of_an_empty_key_is_refused(self):
+        deck = self.new_deck("Clip5")
+        status, body = self.call("/api/key/copy", {"deck": deck["id"], "index": 0})
+        self.assertEqual(status, 400)
+
+    def test_paste_with_nothing_copied_is_refused(self):
+        deck = self.new_deck("Clip6")
+        self.app.runtime.clipboard = None
+        status, body = self.call("/api/clipboard")
+        self.assertFalse(body["has"])
+        status, body = self.call("/api/key/paste", {"deck": deck["id"], "index": 0})
+        self.assertIn(status, (400, 409))
+
+    def test_clipboard_reports_what_is_held(self):
+        deck = self.new_deck("Clip7")
+        self.call("/api/key", {"deck": deck["id"], "index": 1,
+                               "spec": {"kind": "builtin", "action": "label",
+                                        "settings": {"title": "kept"}}})
+        self.call("/api/key/copy", {"deck": deck["id"], "index": 1})
+        status, clip = self.call("/api/clipboard")
+        self.assertEqual(status, 200)
+        self.assertTrue(clip["has"])
+        self.assertEqual(clip["label"], "kept")
+        self.assertEqual(clip["kind"], "builtin")
+
     def test_delete_key(self):
         deck = self.new_deck("Keys3")
         self.call("/api/key", {"deck": deck["id"], "index": 1,

@@ -350,6 +350,8 @@ class App:
 
                 if path == "/api/decks":
                     return self._json(app.runtime.decks_summary())
+                if path == "/api/clipboard":
+                    return self._json(app.runtime.clipboard_info())
                 if path == "/api/state":
                     page = int(query.get("page", ["0"])[0] or 0)
                     return self._json({"ws_port": app.ws_port,
@@ -445,6 +447,16 @@ class App:
                                                      body.get("index"),
                                                      body.get("steps") or [])
                         return self._json(inst or {})
+                    if path == "/api/key/copy":
+                        return self._json(rt.copy_key(
+                            body.get("deck"), body.get("page", 0),
+                            body.get("path") or [], body.get("index")))
+                    if path == "/api/key/paste":
+                        return self._json(rt.paste_key(
+                            body.get("deck"), body.get("page", 0),
+                            body.get("path") or [], body.get("index")))
+                    if path == "/api/clipboard":
+                        return self._json(rt.clipboard_info())
                     if path == "/api/key/move":
                         rt.move_key(body.get("deck"), body.get("page", 0),
                                     body.get("path") or [],

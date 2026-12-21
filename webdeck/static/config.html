@@ -105,6 +105,7 @@ let pickerMode = null;       // {kind:'key'|'step', index}
 let pendingSteps = null;     // working copy while editing a multi-action
 let multiIndex = null;       // key index whose multi-action is being edited
 let dragFrom = null;         // index being dragged between keys
+let selectedIndex = null;    // last key clicked — target for ⌘C / ⌘V
 let suppressClick = false;   // swallows the click that ends a drag
 
 function esc(s) {
@@ -232,6 +233,27 @@ function render() {
   keysAt().forEach((k, i) => el.appendChild(tile(k, i)));
 }
 
+function markSelected(index) {
+  selectedIndex = index;
+  document.querySelectorAll('.key').forEach((el, i) =>
+    el.classList.toggle('selected', i === index));
+}
+
+/* ⌘C copies the selected key, ⌘V pastes onto it */
+document.addEventListener('keydown', async (ev) => {
+  if (!(ev.metaKey || ev.ctrlKey)) return;
+  const tag = (ev.target && ev.target.tagName) || '';
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) return;
+  if (selectedIndex === null || selectedIndex === undefined) return;
+  if (ev.key === 'c') {
+    ev.preventDefault();
+    await copyKey(selectedIndex);
+  } else if (ev.key === 'v') {
+    ev.preventDefault();
+    await pasteKey(selectedIndex, { replace: false });
+  }
+});
+
 function findInDeck(id) {
   const search = (keys) => {
     for (const k of keys) {
@@ -291,7 +313,7 @@ function tile(k, i) {
     el.classList.add('empty');
     el.draggable = false;              // empty slots are targets only
     el.innerHTML = '<div class="plus">+</div>';
-    el.onclick = () => { if (!suppressClick) openPicker(i); };
+    el.onclick = () => { markSelected(i); if (!suppressClick) openPicker(i); };
     return el;
   }
   const meta = actionMeta(k.kind === 'builtin' ? { kind: 'builtin', action: k.action } : k);
@@ -308,8 +330,11 @@ function tile(k, i) {
   inner.push(`<div class="badge">${esc(badge)}</div>`);
   inner.push('<div class="gear">⚙</div>');
   el.innerHTML = inner.join('');
-  el.title = 'click to edit · drag onto another key to move it';
-  el.onclick = () => { if (!suppressClick) openEditor(i, k); };
+  el.title = 'click to edit · drag to move · ⌘C / ⌘V to copy and paste';
+  el.onclick = () => {
+    markSelected(i);
+    if (!suppressClick) openEditor(i, k);
+  };
   return el;
 }
 
@@ -347,9 +372,14 @@ function actionGroup(id, kind) {
   return 'System';
 }
 
-function buildPickerEntries(mode) {
+function buildPickerEntries(mode, clip) {
   const entries = [];
   if (mode.kind !== 'step') {
+    if (clip && clip.has) {
+      entries.push({ special: '__paste', name: `Paste “${clip.label}”`,
+                     icon: '📋', sub: 'the key you copied', group: 'Deck',
+                     groupTitle: 'Keys' });
+    }
     [
       ['__button', 'Button', '⬜', 'A bare key — title only, runs nothing'],
       ['__folder', 'Folder', '📁', 'A key that opens a sub-deck'],
@@ -372,9 +402,13 @@ function buildPickerEntries(mode) {
   return entries;
 }
 
-function openPicker(index, mode) {
+async function openPicker(index, mode) {
   pickerMode = mode || { kind: 'key', index };
-  pickerEntries = buildPickerEntries(pickerMode);
+  let clip = { has: false };
+  if (pickerMode.kind !== 'step') {
+    try { clip = await api('/api/clipboard'); } catch (e) { /* older server */ }
+  }
+  pickerEntries = buildPickerEntries(pickerMode, clip);
   pickerFilter = 'All';
   pickerQuery = '';
   pickerFocus = -1;
@@ -470,6 +504,10 @@ function onPickerKey(ev) {
 }
 
 async function chooseAction(node, mode) {
+  if (node.dataset.special === '__paste') {
+    if (await pasteKey(mode.index)) closeDrawer();
+    return;
+  }
   const spec = node.dataset.special
     ? specialSpec(node.dataset.special)
     : { kind: node.dataset.kind, action: node.dataset.action, plugin: node.dataset.plugin };
@@ -513,10 +551,58 @@ async function openEditor(index, inst) {
     } catch (e) { toast('error: ' + e.message); }
   };
 
-  if (inst.kind === 'folder') return editorFolder(index, inst, remove);
-  if (inst.kind === 'multi') return editorMulti(index, inst, remove);
-  if (inst.kind === 'plugin') return editorPlugin(index, inst, remove, meta);
-  return editorBuiltin(index, inst, remove, meta);
+  if (inst.kind === 'folder') await editorFolder(index, inst, remove);
+  else if (inst.kind === 'multi') await editorMulti(index, inst, remove);
+  else if (inst.kind === 'plugin') await editorPlugin(index, inst, remove, meta);
+  else await editorBuiltin(index, inst, remove, meta);
+  await appendClipboardButtons(index);
+}
+
+/* copy / paste live on the server, so a copied key survives a reload and can be
+   pasted into a different deck or page */
+async function copyKey(index) {
+  try {
+    const clip = await api('/api/key/copy', { deck: deckId, page, path, index });
+    toast(`copied ${clip.label}`);
+    closeDrawer();
+  } catch (e) { toast('copy failed: ' + e.message); }
+}
+
+async function pasteKey(index, { replace = true } = {}) {
+  if (!replace && keysAt()[index]) {
+    toast('that key is taken — open it and press Paste to replace');
+    return false;
+  }
+  try {
+    await api('/api/key/paste', { deck: deckId, page, path, index });
+    await loadDeck();
+    toast('pasted');
+    return true;
+  } catch (e) { toast('paste failed: ' + e.message); return false; }
+}
+
+async function appendClipboardButtons(index) {
+  const foot = $('#drawer-foot');
+  if (!foot || !foot.children.length) return;
+  const copy = document.createElement('button');
+  copy.className = 'ghost small';
+  copy.textContent = 'Copy';
+  copy.title = 'keep a copy of this key, then paste it on another key';
+  copy.onclick = () => copyKey(index);
+  foot.insertBefore(copy, foot.firstChild);
+
+  let clip = { has: false };
+  try { clip = await api('/api/clipboard'); } catch (e) { /* older server */ }
+  if (clip.has) {
+    const paste = document.createElement('button');
+    paste.className = 'ghost small';
+    paste.textContent = 'Paste';
+    paste.title = `replace this key with “${clip.label}”`;
+    paste.onclick = async () => {
+      if (await pasteKey(index)) closeDrawer();
+    };
+    foot.insertBefore(paste, copy.nextSibling);
+  }
 }
 
 async function editorBuiltin(index, inst, remove, meta) {

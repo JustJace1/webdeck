@@ -24,7 +24,7 @@ MEDIA: docs/shot-landing.png · docs/shot-kiosk.png · docs/shot-config.png
 |---|---|
 | `/` | **Deck picker** — every deck you have, with its URL. Also where you create decks and import profiles. |
 | `/<path>` | **The deck itself** — big keys, folder navigation, page tabs. This is what you open on a phone or a tablet. |
-| `/config` | **The configurator** — edit decks, pages, keys, folders, multi-actions, OBS connection. Drag a key onto another key to swap them, or onto an empty slot to move it. |
+| `/config` | **The configurator** — edit decks, pages, keys, folders, multi-actions, OBS connection. Drag a key onto another to swap, onto an empty slot to move, or copy/paste (`⌘C` / `⌘V`, or Copy/Paste in the key's panel). |
 
 They're deliberately separate: the deck page has no editing UI at all (nothing to
 mis-click while performing), and the configurator is where you build.
