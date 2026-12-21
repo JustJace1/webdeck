@@ -5,9 +5,14 @@ plugins, folders, multi-actions and a proper configurator. Python + Node, no
 pip packages, no kernel extensions, no disabled SIP.
 
 ```bash
+git clone https://github.com/JustJace1/webdeck.git
 cd webdeck
 python3 -m webdeck run --open      # picker at http://127.0.0.1:8090
 ```
+
+No install step — no pip packages, just Python (3.9+, what macOS ships) and Node
+for plugins. To pick up changes later: `git pull`. CI runs the whole test suite on
+Python 3.9 and 3.12.
 
 MEDIA: docs/screenshot-deck.png · docs/screenshot-config.png · docs/screenshot-decks.png
 
