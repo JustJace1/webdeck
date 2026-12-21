@@ -39,6 +39,11 @@ class FakeOBS:
             "Mic/Aux": {"Noise Gate": True, "Compressor": False},
             "Desktop Audio": {"Limiter": False},
         }
+        # scene items: scene -> {source: (sceneItemId, enabled)}
+        self.items = {
+            "Main": {"Slides": (1, True), "Camera": (2, False)},
+            "Gameplay": {"Slides": (1, True)},
+        }
         self.requests = []
         self.clients = []
         self.server = ws.WSServer("127.0.0.1", port, self._on_conn)
@@ -135,7 +140,39 @@ class FakeOBS:
                                {"sourceName": source, "filterName": name,
                                 "filterEnabled": enabled})
             elif rtype == "ToggleSceneItem":
-                self.toggled = d.get("requestData")
+                req = d.get("requestData") or {}
+                self.toggled = req
+                scene, source = req.get("sceneName"), req.get("sourceName")
+                items = self.items.setdefault(scene, {})
+                item_id, enabled = items.get(source, (1, False))
+                items[source] = (item_id, not enabled)
+                self.broadcast("SceneItemEnableStateChanged",
+                               {"sceneName": scene, "sceneItemId": item_id,
+                                "sceneItemEnabled": not enabled})
+            elif rtype == "GetSceneItemList":
+                scene = (d.get("requestData") or {}).get("sceneName")
+                data = {"sceneItems": [
+                    {"sourceName": name, "sceneItemId": item_id,
+                     "sceneItemEnabled": enabled}
+                    for name, (item_id, enabled) in (self.items.get(scene) or {}).items()]}
+            elif rtype == "GetSceneItemId":
+                req = d.get("requestData") or {}
+                entry = (self.items.get(req.get("sceneName")) or {}).get(
+                    req.get("sourceName"))
+                if entry is None:
+                    conn.send_json({"op": 7, "d": {
+                        "requestType": rtype, "requestId": rid,
+                        "requestStatus": {"result": False,
+                                          "comment": "no scene item"}}})
+                    return
+                data = {"sceneItemId": entry[0]}
+            elif rtype == "GetSceneItemEnabled":
+                req = d.get("requestData") or {}
+                scene = req.get("sceneName")
+                item_id = req.get("sceneItemId")
+                enabled = next((v[1] for v in (self.items.get(scene) or {}).values()
+                                if v[0] == item_id), False)
+                data = {"sceneItemEnabled": enabled}
             elif rtype in ("SaveReplayBuffer", "ToggleVirtualCam"):
                 self.last_toggle = rtype
             else:

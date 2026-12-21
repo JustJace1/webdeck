@@ -20,7 +20,8 @@ SUB_GENERAL = 1 << 0
 SUB_SCENES = 1 << 2
 SUB_INPUTS = 1 << 3
 SUB_FILTERS = 1 << 5
-SUBSCRIPTIONS = SUB_SCENES | SUB_INPUTS | SUB_FILTERS
+SUB_SCENE_ITEMS = 1 << 7
+SUBSCRIPTIONS = SUB_SCENES | SUB_INPUTS | SUB_FILTERS | SUB_SCENE_ITEMS
 
 
 class OBSMonitor:
@@ -32,6 +33,7 @@ class OBSMonitor:
         self._thread = None
         self._running = False
         self._key = None            # (host, port, password) of the live connection
+        self._item_names = {}       # (scene, sceneItemId) -> source name
         self._lock = threading.Lock()
 
     # -- lifecycle -------------------------------------------------------
@@ -150,8 +152,28 @@ class OBSMonitor:
             except Exception:                     # noqa: BLE001
                 pass
 
+        # what's visible in the live scene, plus the id -> name map the
+        # SceneItemEnableStateChanged event needs
+        visible = {}
+        if scene:
+            try:
+                items = (client.request("GetSceneItemList",
+                                        {"sceneName": scene}) or {}).get("sceneItems") or []
+            except Exception:                     # noqa: BLE001
+                items = []
+            for item in items:
+                source = item.get("sourceName")
+                item_id = item.get("sceneItemId")
+                if source is None:
+                    continue
+                visible[source] = bool(item.get("sceneItemEnabled"))
+                if item_id is not None:
+                    with self._lock:
+                        self._item_names[(scene, item_id)] = source
+
         self.runtime.obs_apply({"connected": True, "scene": scene,
-                                "muted": muted, "filters": filters})
+                                "muted": muted, "filters": filters,
+                                "visible": {scene: visible} if scene else {}})
 
     def _on_event(self, event):
         kind = event.get("eventType")
@@ -164,6 +186,15 @@ class OBSMonitor:
             if name:
                 self.runtime.obs_apply({"connected": True,
                                         "muted": {name: bool(data.get("sourceMuted"))}})
+        elif kind == "SceneItemEnableStateChanged":
+            scene = data.get("sceneName")
+            item_id = data.get("sceneItemId")
+            with self._lock:
+                source = self._item_names.get((scene, item_id))
+            if scene and source:
+                self.runtime.obs_apply({"connected": True,
+                                        "visible": {scene: {
+                                            source: bool(data.get("sceneItemEnabled"))}}})
         elif kind == "SourceFilterEnableStateChanged":
             source = data.get("sourceName")
             name = data.get("filterName")

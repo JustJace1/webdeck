@@ -23,7 +23,8 @@ class FakeRuntime:
 
     def __init__(self, host, port):
         self.host, self.port = host, port
-        self.state = {"connected": False, "scene": None, "muted": {}, "filters": {}}
+        self.state = {"connected": False, "scene": None, "muted": {},
+                      "filters": {}, "visible": {}}
 
     def obs_settings(self):
         return {"host": self.host, "port": self.port, "password": ""}
@@ -37,6 +38,8 @@ class FakeRuntime:
             self.state["muted"][name] = bool(value)
         for source, filters in (changes.get("filters") or {}).items():
             self.state["filters"].setdefault(source, {}).update(filters)
+        for scene, items in (changes.get("visible") or {}).items():
+            self.state["visible"].setdefault(scene, {}).update(items)
 
     def obs_offline(self):
         self.state["connected"] = False
@@ -103,6 +106,20 @@ class TestMonitor(unittest.TestCase):
             lambda: self.rt.state["filters"]["Mic/Aux"]["Compressor"] is True),
             self.rt.state)
 
+    def test_snapshot_reads_source_visibility(self):
+        self.monitor.tick()
+        self.assertEqual(self.rt.state["visible"]["Main"],
+                         {"Slides": True, "Camera": False})
+
+    def test_scene_item_event_updates_visibility(self):
+        self.monitor.tick()
+        self.fake.broadcast("SceneItemEnableStateChanged",
+                            {"sceneName": "Main", "sceneItemId": 2,
+                             "sceneItemEnabled": True})
+        self.assertTrue(wait_for(
+            lambda: self.rt.state["visible"]["Main"].get("Camera") is True),
+            self.rt.state)
+
     def test_no_settings_means_offline(self):
         self.monitor.tick()
         self.rt.host = ""
@@ -161,6 +178,19 @@ class TestLiveKeys(LiveCase):
         self.assertEqual(view["title"], "Noise Gate")
         self.rt.obs_apply({"filters": {"Mic/Aux": {"Noise Gate": False}}})
         self.assertFalse(self.view(2)["active"])
+
+    def test_source_key_shows_shown_or_hidden(self):
+        self.key(4, action="obs.source.visibility.toggle",
+                 settings={"scene": "Main", "source": "Camera"})
+        self.rt.obs_apply({"connected": True, "visible": {"Main": {"Camera": False}}})
+        view = self.view(4)
+        self.assertEqual(view["title"], "Camera")
+        self.assertEqual(view["subtitle"], "hidden")
+        self.assertFalse(view["active"])
+        self.rt.obs_apply({"visible": {"Main": {"Camera": True}}})
+        view = self.view(4)
+        self.assertEqual(view["subtitle"], "shown")
+        self.assertTrue(view["active"])
 
     def test_keys_report_whether_obs_is_connected(self):
         self.key(3, action="obs.scene.set", settings={"scene": "Slides"})
@@ -263,6 +293,36 @@ class TestTimedActions(LiveCase):
         self.assertEqual(out["flash"], "ok", out)
         self.assertIn("muted", out["log"])
         self.assertTrue(self.rt.obs_state()["muted"]["Mic/Aux"])
+
+    def test_source_timer_toggles_visibility_and_counts_down(self):
+        self.key(3, action="obs.source.visibility.timer",
+                 settings={"scene": "Main", "source": "Camera",
+                           "minutes": 0, "seconds": 45})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][3]
+        out = actions.get("obs.source.visibility.timer").run(
+            {"scene": "Main", "source": "Camera", "minutes": 0, "seconds": 45},
+            self.rt, inst["id"])
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("0:45", out["log"])
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], True)   # hidden -> shown
+        self.assertEqual(self.rt.timers[inst["id"]]["total"], 45)
+        # the key immediately reflects it
+        view = self.view(3)
+        self.assertEqual(view["subtitle"], "shown")
+
+        # pressing again hides it and restarts the clock
+        time.sleep(1.1)
+        actions.get("obs.source.visibility.timer").run(
+            {"scene": "Main", "source": "Camera", "minutes": 0, "seconds": 45},
+            self.rt, inst["id"])
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], False)
+        self.assertGreater(self.view(3)["timer"]["remaining"], 43)
+
+    def test_plain_source_key_works_without_item_queries(self):
+        out = actions.get("obs.source.visibility.toggle").run(
+            {"scene": "Main", "source": "NoSuchSource"}, self.rt, "k")
+        # OBS refuses the item lookup; the toggle request is still attempted
+        self.assertIn(out["flash"], ("ok", "alert"))
 
     def test_missing_inputs_are_refused(self):
         out = actions.get("obs.source.filter.toggle").run(

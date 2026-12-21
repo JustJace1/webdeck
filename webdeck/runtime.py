@@ -56,7 +56,7 @@ class Runtime:
         self.clipboard = None                     # copied key, for paste
         # live OBS picture, filled in by observe.OBSMonitor
         self.obs_live = {"connected": False, "scene": None,
-                         "muted": {}, "filters": {}}
+                         "muted": {}, "filters": {}, "visible": {}}
         self.timers = {}                          # instance id -> countdown
         self._timer_thread = None
         self.log: list[str] = []
@@ -249,7 +249,8 @@ class Runtime:
             return {"connected": self.obs_live["connected"],
                     "scene": self.obs_live["scene"],
                     "muted": dict(self.obs_live["muted"]),
-                    "filters": {k: dict(v) for k, v in self.obs_live["filters"].items()}}
+                    "filters": {k: dict(v) for k, v in self.obs_live["filters"].items()},
+                    "visible": {k: dict(v) for k, v in self.obs_live["visible"].items()}}
 
     def obs_apply(self, changes):
         """Merge a live update from OBS and repaint the decks."""
@@ -265,6 +266,9 @@ class Runtime:
             for source, filters in (changes.get("filters") or {}).items():
                 self.obs_live["filters"].setdefault(source, {}).update(
                     {k: bool(v) for k, v in (filters or {}).items()})
+            for scene, items in (changes.get("visible") or {}).items():
+                self.obs_live["visible"].setdefault(scene, {}).update(
+                    {k: bool(v) for k, v in (items or {}).items()})
         self.notify()
 
     def obs_offline(self):
@@ -767,6 +771,8 @@ class Runtime:
             return settings.get("command", "obs")[:10]
         if bi.id == "obs.source.mute.toggle":
             return (settings.get("source") or "mute")[:14]
+        if bi.id in ("obs.source.visibility.toggle", "obs.source.visibility.timer"):
+            return (settings.get("source") or "source")[:14]
         if bi.id in ("obs.source.filter.toggle", "obs.source.filter.timer"):
             return (settings.get("filter") or "filter")[:14]
         if bi.id in ("obs.scene.set", "obs.scene.timer"):
@@ -810,6 +816,15 @@ class Runtime:
                 if muted is not None:
                     view["muted"] = bool(muted)
                     view["subtitle"] = "muted" if muted else "live"
+        elif action in ("obs.source.visibility.toggle", "obs.source.visibility.timer"):
+            source = settings.get("source")
+            scene = settings.get("scene") or live["scene"]
+            if source:
+                view["title"] = str(source)[:14]
+                shown = (live["visible"].get(scene) or {}).get(source)
+                if shown is not None:
+                    view["active"] = bool(shown)
+                    view["subtitle"] = "shown" if shown else "hidden"
         elif action in ("obs.source.filter.toggle", "obs.source.filter.timer"):
             source, name = settings.get("source"), settings.get("filter")
             if name:

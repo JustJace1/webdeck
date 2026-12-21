@@ -129,6 +129,7 @@ ids it found — send me that and the mapping gets adjusted.
 | **OBS: Scene + timer** | switch scene **and** start a countdown on the key |
 | **OBS: Filter toggle** | enable/disable a filter on a source |
 | **OBS: Filter + timer** | toggle a filter **and** start a countdown |
+| **OBS: Source + timer** | show/hide a source **and** start a countdown |
 | **OBS: Toggle source** | show/hide a source in a scene |
 | **PTZ: Preset / Save preset** | recall or store a camera preset — no plugin needed |
 | **PTZ: Home** | send the camera home |
@@ -158,12 +159,15 @@ doing instead of what you last pressed:
   while muted.
 - **Filter keys** show the filter's name with `on`/`off` and light up while it's
   enabled.
+- **Source keys** (`Toggle source`, `Source + timer`) show the source's name with
+  `shown`/`hidden` for the live scene and light up while it's visible.
 - Keys dim with a rust border when OBS isn't reachable.
 
 MEDIA: docs/shot-church.png
 
-**Countdown keys** (`OBS: Scene + timer`, `OBS: Filter + timer`) switch, toggle,
-*and* start a timer in one press: the key shows `m:ss` and a bar filling the
+**Countdown keys** (`OBS: Scene + timer`, `OBS: Filter + timer`,
+`OBS: Source + timer`) switch, toggle or show/hide *and* start a timer in one
+press: the key shows `m:ss` and a bar filling the
 bottom edge. **Press it again to restart** — handy for "last five minutes" live
 counting. The timer lives on the server, so it keeps running if you reload the
 deck or open it on a phone, and it turns red at zero.

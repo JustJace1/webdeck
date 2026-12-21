@@ -494,18 +494,65 @@ def _run_mute(cfg, runtime, key):
         return _obs_error(exc)
 
 
+def _scene_for(runtime, cfg):
+    scene = (cfg.get("scene") or "").strip()
+    if scene:
+        return scene
+    try:
+        return (_obs_status(runtime) or {}).get("scene") or ""
+    except Exception:                            # noqa: BLE001
+        return ""
+
+
+def _visibility_state(runtime, scene, source):
+    """True/False if OBS will tell us, otherwise None."""
+    try:
+        found = _obs_call(runtime, "GetSceneItemId",
+                          {"sceneName": scene, "sourceName": source}) or {}
+        item_id = found.get("sceneItemId")
+        if item_id is None:
+            return None
+        info = _obs_call(runtime, "GetSceneItemEnabled",
+                         {"sceneName": scene, "sceneItemId": item_id}) or {}
+        return bool(info.get("sceneItemEnabled"))
+    except Exception:                            # noqa: BLE001
+        return None
+
+
+def _toggle_visibility(runtime, scene, source):
+    shown = _visibility_state(runtime, scene, source)
+    _obs_call(runtime, "ToggleSceneItem", {"sceneName": scene, "sourceName": source})
+    if shown is not None:
+        _obs_live(runtime, visible={scene: {source: not shown}})
+        return not shown
+    return None
+
+
 def _run_visibility(cfg, runtime, key):
     source = (cfg.get("source") or "").strip()
-    scene = (cfg.get("scene") or "").strip()
     if not source:
         return {"flash": "alert", "log": "no source selected"}
     try:
-        if not scene:
-            st = _obs_status(runtime)
-            scene = st.get("scene") or ""
-        _obs_call(runtime, "ToggleSceneItem",
-                  {"sceneName": scene, "sourceName": source})
-        return {"flash": "ok", "log": f"OBS toggled {source} in {scene}"}
+        scene = _scene_for(runtime, cfg)
+        shown = _toggle_visibility(runtime, scene, source)
+        state = "" if shown is None else (" — shown" if shown else " — hidden")
+        return {"flash": "ok", "log": f"OBS toggled {source} in {scene}{state}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _obs_error(exc)
+
+
+def _run_visibility_timer(cfg, runtime, key):
+    """Show/hide a source and (re)start this key's countdown."""
+    source = (cfg.get("source") or "").strip()
+    if not source:
+        return {"flash": "alert", "log": "no source selected"}
+    try:
+        scene = _scene_for(runtime, cfg)
+        shown = _toggle_visibility(runtime, scene, source)
+        _start_timer(runtime, key, cfg)
+        state = "" if shown is None else (" shown" if shown else " hidden")
+        return {"title": source[:12], "flash": "ok",
+                "log": f"OBS {source}{state} in {scene} · {_mmss(_timer_seconds(cfg))}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
 
@@ -613,6 +660,8 @@ OBS_ACTIONS = [
     ("obs.source.mute.toggle", "OBS: Mute source", "🔇", _run_mute, [OBS_SOURCE_FIELD]),
     ("obs.source.visibility.toggle", "OBS: Toggle source", "👁", _run_visibility,
      [OBS_SCENE_FIELD, OBS_SOURCE_FIELD]),
+    ("obs.source.visibility.timer", "OBS: Source + timer", "🕒", _run_visibility_timer,
+     [OBS_SCENE_FIELD, OBS_SOURCE_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
 ]
 
 for _id, _name, _icon, _run, _fields in OBS_ACTIONS:
