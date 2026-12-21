@@ -3,32 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>webdeck · decks</title>
+<title>webdeck</title>
 <link rel="stylesheet" href="/static/webdeck.css">
 <style>
-  main { max-width: 900px; margin: 0 auto; padding: 26px 18px 60px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-    padding: 16px; display: flex; flex-direction: column; gap: 8px;
-  }
-  .card h2 { margin: 0; font-size: 16px; }
-  .card .path { font: 12px ui-monospace, Menlo, monospace; color: var(--muted); }
-  .card .stats { font-size: 11px; color: #6d7583; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .row.wrap { flex-wrap: wrap; }
-  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
-       margin: 26px 0 10px; }
-  input[type=text], input[type=number], input[type=file] {
-    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
-    background: #0e1116; color: var(--text); font: 13px ui-monospace, Menlo, monospace;
-  }
-  input[type=text] { flex: 1; min-width: 140px; }
-  input[type=number] { width: 78px; }
-  .muted { color: var(--muted); font-size: 12px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px 96px; }
+  .hero .actions { display: flex; gap: 10px; margin-top: 26px; flex-wrap: wrap; }
+  .hero .aside { display: flex; gap: 26px; margin-top: 34px; flex-wrap: wrap; }
+  .hero .aside div { min-width: 150px; }
+  .hero .aside dt { font: 500 10.5px/1 var(--sans); letter-spacing: .14em;
+                    text-transform: uppercase; color: var(--ink-faint); margin-bottom: 6px; }
+  .hero .aside dd { margin: 0; font: 400 13px/1.4 var(--mono); color: var(--ink-dim); }
+  h2.section { font-size: 22px; margin: 56px 0 18px; }
+  .grid2 { display: grid; gap: 16px; grid-template-columns: 1.15fr .85fr; align-items: start; }
+  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .kiosk-note { font: 400 12px/1.5 var(--mono); color: var(--accent); word-break: break-all; }
+  .cols { display: flex; gap: 10px; flex-wrap: wrap; }
+  .cols input[type=text] { flex: 1; min-width: 160px; }
+  .cols input[type=number] { width: 74px; flex: none; }
 </style>
 </head>
-<body>
+<body class="page">
 <div class="topbar">
   <span class="dot on"></span>
   <h1>webdeck</h1>
@@ -36,29 +30,74 @@
   <a class="btn small" href="/config">Configurator</a>
 </div>
 
-<main>
-  <div class="grid" id="cards"></div>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">decks</div>
+    <h1 style="margin-top:14px">A Stream Deck that lives <em>in a browser tab</em>.</h1>
+    <p>Multiple decks, your own URL paths, real <span class="mono">.sdPlugin</span> plugins,
+       folders, multi-actions, OBS and PTZ control. Runs on Python and Node — nothing to install
+       beyond a <span class="mono">git clone</span>.</p>
+    <div class="actions">
+      <a class="btn primary" href="/config">Open the configurator</a>
+      <button class="btn" id="scroll-import">Import a profile</button>
+    </div>
+    <dl class="aside">
+      <div><dt>Kiosk mode</dt><dd>/&lt;deck&gt;?chrome=0</dd></div>
+      <div><dt>Ports</dt><dd><span id="port">—</span></dd></div>
+      <div><dt>Version</dt><dd>0.3</dd></div>
+    </dl>
+  </header>
 
-  <h3>New deck</h3>
-  <div class="row wrap">
-    <input type="text" id="new-name" placeholder="Deck name (e.g. Streaming)">
-    <input type="text" id="new-path" placeholder="path (optional)">
-    <input type="number" id="new-cols" value="5" min="1" max="8" title="columns">
-    <input type="number" id="new-rows" value="3" min="1" max="8" title="rows">
-    <button class="primary" id="create">Create</button>
-  </div>
-  <p class="muted">The deck lives at <code>/&lt;path&gt;</code> — e.g. a deck named “Streaming” becomes <code>/streaming</code>.</p>
+  <h2 class="section">Your decks</h2>
+  <div class="cards" id="cards"></div>
 
-  <h3>Import an existing Stream Deck profile</h3>
-  <div class="row wrap">
-    <input type="file" id="profile" accept=".streamDeckProfile,.zip">
-    <button class="ghost" id="import">Import</button>
-    <span class="muted" id="import-status"></span>
+  <h2 class="section">Getting started</h2>
+  <div class="steps">
+    <div class="step-row">
+      <div class="n">01</div>
+      <div><h3>Create a deck or import one</h3>
+        <p>Name it once — it gets its own path, so “Streaming” becomes <span class="mono">/streaming</span>.
+           Existing Stream Deck profiles import straight from the app’s export.</p></div>
+    </div>
+    <div class="step-row">
+      <div class="n">02</div>
+      <div><h3>Fill it with actions</h3>
+        <p>Buttons, folders, multi-actions, OBS (native, no plugin), PTZ cameras, shell commands,
+           and any <span class="mono">.sdPlugin</span> you already have installed.</p></div>
+    </div>
+    <div class="step-row">
+      <div class="n">03</div>
+      <div><h3>Put it in OBS</h3>
+        <p>Add a <b>Custom Browser Dock</b> pointing at your deck with
+           <span class="mono">?chrome=0</span> — no top bar, keys sized to the dock pane:</p>
+        <p class="kiosk-note" id="dock-example">/main?chrome=0</p></div>
+    </div>
   </div>
-  <p class="muted">Export from the Stream Deck app (Profile ▸ Export) and drop the file here.
-    Folders, multi-actions and any plugin actions you have installed are mapped; anything
-    it can't map becomes a placeholder key so you can see what's missing.</p>
-</main>
+
+  <h2 class="section">New deck</h2>
+  <div class="sheet">
+    <div class="cols">
+      <input type="text" id="new-name" placeholder="Deck name (e.g. Streaming)">
+      <input type="text" id="new-path" placeholder="path (optional)">
+      <input type="number" id="new-cols" value="5" min="1" max="8" title="columns">
+      <input type="number" id="new-rows" value="3" min="1" max="8" title="rows">
+      <button class="primary" id="create">Create</button>
+    </div>
+    <p class="meta" style="margin:12px 0 0">Columns × rows — up to 8 × 8.</p>
+  </div>
+
+  <h2 class="section" id="import-section">Import a Stream Deck profile</h2>
+  <div class="sheet">
+    <div class="cols">
+      <input type="file" id="profile" accept=".streamDeckProfile,.zip,application/zip">
+      <button id="import">Import</button>
+      <span class="meta" id="import-status"></span>
+    </div>
+    <p class="meta" style="margin:12px 0 0">Export from Elgato’s app (Profile ▸ Export), then drop the
+      file here. Folders, multi-actions and installed plugin actions are mapped; anything it can’t map
+      becomes a placeholder key so you can see what’s missing.</p>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -82,24 +121,45 @@ async function api(path, body, method) {
   return data;
 }
 
+let firstDeckPath = 'main';
+
 async function load() {
   const decks = await api('/api/decks');
   const wrap = $('#cards');
   wrap.innerHTML = '';
-  if (!decks.length) wrap.innerHTML = '<p class="muted">No decks yet — create one below.</p>';
+  if (!decks.length) {
+    wrap.innerHTML = '<div class="sheet"><div class="eyebrow">empty</div>'
+      + '<h3 style="margin:10px 0 6px;font-size:17px">No decks yet</h3>'
+      + '<p class="meta">Create one below — or import a profile you already made.</p></div>';
+  }
+  if (decks.length) firstDeckPath = decks[0].path;
   decks.forEach(d => {
     const card = document.createElement('div');
     card.className = 'card';
     card.innerHTML = `
+      <div class="eyebrow">${d.grid.cols} × ${d.grid.rows} · ${d.pages} page${d.pages === 1 ? '' : 's'}</div>
       <h2>${esc(d.name)}</h2>
       <div class="path">${esc(d.url)}</div>
-      <div class="stats">${d.grid.cols}×${d.grid.rows} · ${d.pages} page(s) · ${d.keys} keys used</div>
+      <div class="stats">${d.keys} keys in use</div>
       <div class="row">
-        <a class="btn small" href="${esc(d.url)}">Open</a>
+        <a class="btn small primary" href="${esc(d.url)}">Open</a>
         <a class="btn small" href="/config/${esc(d.id)}">Configure</a>
+        <a class="btn small" href="${esc(d.url)}?chrome=0" target="_blank" title="chromeless, for an OBS dock">⤢</a>
       </div>`;
     wrap.appendChild(card);
   });
+  $('#port').textContent = location.port || '80';
+  updateDockExample();
+
+  // onboarding touch: focus the name field only on a genuinely empty install
+  if (!decks.length || (decks.length === 1 && decks[0].keys === 0)) {
+    setTimeout(() => $('#new-name')?.focus(), 260);
+  }
+}
+
+function updateDockExample() {
+  const base = location.origin;
+  $('#dock-example').textContent = base + '/' + firstDeckPath + '?chrome=0';
 }
 
 $('#create').onclick = async () => {
@@ -110,10 +170,16 @@ $('#create').onclick = async () => {
       cols: Number($('#new-cols').value) || 5,
       rows: Number($('#new-rows').value) || 3,
     });
-    toast(`created ${deck.name} at /${deck.path}`);
     $('#new-name').value = ''; $('#new-path').value = '';
-    load();
+    await load();
+    toast(`created ${deck.name} at /${deck.path}`);
+    setTimeout(() => { location.href = '/config/' + deck.id; }, 500);
   } catch (e) { toast('error: ' + e.message); }
+};
+
+$('#scroll-import').onclick = () => {
+  $('#import-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => $('#profile').focus(), 400);
 };
 
 $('#import').onclick = async () => {
@@ -133,9 +199,9 @@ $('#import').onclick = async () => {
       data: btoa(binary),
     });
     out.textContent = '';
-    toast(`imported ${res.deck.name}: ${res.stats.pages} page(s), ${res.stats.keys} keys` +
-          (res.stats.unmapped.length ? `, ${res.stats.unmapped.length} unmapped` : ''));
-    load();
+    toast(`imported ${res.deck.name}: ${res.stats.pages} page(s), ${res.stats.keys} keys`
+          + (res.stats.unmapped.length ? `, ${res.stats.unmapped.length} unmapped` : ''));
+    await load();
   } catch (e) {
     out.textContent = '';
     toast('import failed: ' + e.message);

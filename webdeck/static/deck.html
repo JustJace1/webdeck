@@ -2,51 +2,59 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>webdeck</title>
 <link rel="stylesheet" href="/static/webdeck.css">
 <style>
   body { display: flex; flex-direction: column; }
-  main { flex: 1; display: flex; flex-direction: column; align-items: center;
-         justify-content: center; gap: 14px; padding: 20px 12px 32px; }
-  .crumb { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
-  .crumb b { color: var(--text); font-weight: 500; }
-  .hint { color: var(--muted); font-size: 12px; text-align: center; max-width: 680px; }
-  @media (max-width: 620px) {
-    main { padding: 10px 6px 20px; gap: 10px; }
-    .topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
-  }
+  /* keys are sized by JS to fit whatever pane we're in */
+  #deck { --key: 104px; }
 </style>
 </head>
-<body>
+<body class="page">
 <div class="topbar">
   <span class="dot" id="dot"></span>
   <h1 id="deckname">webdeck</h1>
   <div class="tabs" id="pages"></div>
   <div class="spacer"></div>
-  <a class="btn small" id="editlink" href="/config">Edit</a>
+  <a class="btn small" id="editlink" href="/config">Configure</a>
+  <button class="btn small" id="fullscreen" title="Hide the top bar (or use ?chrome=0)">⤢</button>
 </div>
 
-<main>
-  <div class="crumb" id="crumb" style="display:none"></div>
+<div class="deck-stage">
+  <div class="crumb" id="crumb"></div>
   <div class="deck" id="deck"></div>
   <div class="hint" id="hint">click a key to press it</div>
-</main>
+</div>
 
 <div class="toast" id="toast"></div>
 
 <script>
 const $ = (s, r = document) => r.querySelector(s);
-let sock = null, state = null, wsPort = null, deckId = null;
-let stack = [];            // folder stack: [{name, keys}]
-let page = 0;
+let sock = null, state = null, wsPort = null, deckId = null, page = 0;
+let stack = [];                 // folder stack: [{id, name, keys}]
+let kiosk = false;
+
+/* ---- URL flags ---------------------------------------------------------
+   ?chrome=0 | ?kiosk=1 | ?fullscreen=1 | ?embed=1 | ?dock=1 | #kiosk
+   hide the top bar and fill the pane — for OBS browser docks.            */
+const params = new URLSearchParams(location.search);
+const flag = (v) => v !== null && v !== "0" && v !== "false";
+kiosk = flag(params.get("chrome") === null ? null : params.get("chrome") === "0" ? "1" : params.get("chrome"))
+     || flag(params.get("kiosk"))
+     || flag(params.get("fullscreen"))
+     || flag(params.get("embed"))
+     || flag(params.get("dock"))
+     || location.hash.replace("#", "").toLowerCase() === "kiosk";
+if (params.get("page")) page = Math.max(0, parseInt(params.get("page"), 10) || 0);
+if (kiosk) document.body.classList.add("kiosk");
 
 function toast(text) {
   const el = $('#toast');
   el.textContent = text;
   el.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2000);
 }
 function send(obj) { if (sock && sock.readyState === 1) sock.send(JSON.stringify(obj)); }
 function esc(s) {
@@ -55,11 +63,15 @@ function esc(s) {
 
 async function boot() {
   const decks = await (await fetch('/api/decks')).json();
-  const mine = decks.find(d => ('/' + d.path) === location.pathname.replace(/\/$/, ''));
+  const wanted = params.get('deck');
+  const here = location.pathname.replace(/\/$/, '');
+  const mine = wanted
+    ? decks.find(d => d.id === wanted || d.path === wanted || ('/' + d.path) === ('/' + wanted.replace(/^\//, '')))
+    : decks.find(d => ('/' + d.path) === here);
   if (!mine) {
-    document.body.innerHTML = '<main style="margin:60px auto;max-width:560px">' +
-      '<h2>No deck at ' + esc(location.pathname) + '</h2>' +
-      '<p><a href="/">all decks</a> · <a href="/config">configurator</a></p></main>';
+    document.body.innerHTML = '<div class="deck-stage"><div class="sheet" style="max-width:520px">'
+      + '<div class="eyebrow">not found</div><h2 style="margin:10px 0 6px;font-size:22px">No deck at '
+      + esc(location.pathname) + '</h2><p class="meta"><a href="/">All decks</a></p></div></div>';
     return;
   }
   deckId = mine.id;
@@ -89,31 +101,28 @@ function connect() {
   sock.onclose = () => { $('#dot').classList.remove('on'); setTimeout(connect, 1200); };
 }
 
-/* ---------- folder navigation (client side: contents come from the state) ---------- */
+/* ---- folder navigation (contents travel with the state) ---------------- */
 function currentKeys() {
   if (!state) return [];
   return stack.length ? (stack[stack.length - 1].keys || []) : (state.keys || []);
 }
-function findKey(id) {
-  const search = (keys) => {
-    for (const k of keys) {
-      if (!k) continue;
-      if (k.id === id) return k;
-      if (k.keys) { const hit = search(k.keys); if (hit) return hit; }
-    }
-    return null;
-  };
-  return search(state ? state.keys || [] : []);
+function search(keys, id) {
+  for (const k of keys) {
+    if (!k) continue;
+    if (k.id === id) return k;
+    if (k.keys) { const hit = search(k.keys, id); if (hit) return hit; }
+  }
+  return null;
 }
 function enterFolder(id) {
-  const k = findKey(id);
+  const k = state ? search(state.keys || [], id) : null;
   if (!k || !k.keys) return;
   stack.push({ id: k.id, name: k.name || 'Folder', keys: k.keys });
   render();
 }
 function leaveFolder() { stack.pop(); render(); }
 
-/* ---------- render ---------- */
+/* ---- render ----------------------------------------------------------- */
 function render() {
   if (!state) return;
   const tabs = $('#pages');
@@ -126,24 +135,34 @@ function render() {
     tabs.appendChild(b);
   });
 
+  document.body.classList.toggle('in-folder', stack.length > 0);
   const crumb = $('#crumb');
   if (stack.length) {
-    crumb.style.display = 'flex';
-    crumb.innerHTML = `<button class="tab small" id="backbtn">↩ back</button>
-      <span>${esc(state.name)} / <b>${stack.map(f => esc(f.name)).join(' / ')}</b></span>`;
+    crumb.innerHTML = `<button class="tab small" id="backbtn">↩</button>
+      <span>${esc(state.name)}<span style="color:var(--ink-faint)"> / </span><b>${stack.map(f => esc(f.name)).join(' / ')}</b></span>`;
     $('#backbtn').onclick = leaveFolder;
   } else {
-    crumb.style.display = 'none';
     crumb.innerHTML = '';
   }
 
   const cols = state.grid ? state.grid.cols : 5;
+  const rows = state.grid ? state.grid.rows : 3;
   const deck = $('#deck');
-  const avail = Math.min(window.innerWidth, 1000) - 44;
-  const gap = 10;
-  const px = Math.max(52, Math.min(104, Math.floor((avail - gap * (cols - 1)) / cols)));
+  const gap = kiosk ? 8 : 10;
+
+  // fit to BOTH axes: a dock pane is often wide and short
+  const stage = document.querySelector('.deck-stage');
+  const availW = (kiosk ? window.innerWidth : Math.min(window.innerWidth, 1040)) - (kiosk ? 32 : 48);
+  const availH = window.innerHeight - (kiosk ? 32 : 120)
+               - (stack.length ? 34 : 0);
+  const byW = (availW - gap * (cols - 1)) / cols;
+  const byH = (availH - gap * (rows - 1)) / rows;
+  const max = kiosk ? 260 : 118;
+  const px = Math.max(26, Math.min(max, Math.floor(Math.min(byW, byH))));
+
   deck.style.setProperty('--key', px + 'px');
   deck.style.gridTemplateColumns = `repeat(${cols}, ${px}px)`;
+  deck.style.gap = gap + 'px';
   deck.innerHTML = '';
   currentKeys().forEach((k, i) => deck.appendChild(keyEl(k, i)));
 }
@@ -151,9 +170,12 @@ function render() {
 function keyEl(k, i) {
   const el = document.createElement('div');
   el.className = 'key';
-  if (!k) { el.classList.add('empty'); return el; }
-  if (k.flash === 'alert') el.classList.add('alert');
-  if (k.flash === 'ok') el.classList.add('ok');
+  if (!k) { el.classList.add('empty'); if (!kiosk) el.innerHTML = '<div class="plus">+</div>'; return el; }
+  if (k.flash === 'alert' || k.flash === 'ok') {
+    el.classList.add(k.flash);
+    // the server keeps 'flash' until the next notify; fade it on the client
+    setTimeout(() => el.classList.remove('alert', 'ok'), 1000);
+  }
   el.title = [k.name, k.last].filter(Boolean).join(' — ');
 
   const inner = [];
@@ -161,39 +183,62 @@ function keyEl(k, i) {
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
   else if (k.icon) inner.push(`<div class="icon">${k.icon}</div>`);
   if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
-  const badge = k.kind === 'plugin'
-    ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
-    : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';
-  inner.push(`<div class="badge">${esc(badge)}</div>`);
+  if (!kiosk) {
+    const badge = k.kind === 'plugin'
+      ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
+      : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';
+    inner.push(`<div class="badge">${esc(badge)}</div>`);
+  }
   el.innerHTML = inner.join('');
 
+  const isFolder = k.kind === 'folder';
+  const isBack = k.kind === 'builtin' && k.action === 'back';
+  const navigates = isFolder || isBack;
   let down = false;
-  el.addEventListener('mousedown', (ev) => {
-    if (ev.button !== 0) return;
-    down = true; el.classList.add('down');
-    if (k.kind === 'folder') { enterFolder(k.id); return; }
-    if (k.kind === 'builtin' && k.action === 'back') { leaveFolder(); return; }
-    send({ t: 'press', id: k.id, down: true });
+
+  // hardware feel: light up on touch-down, run on release
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button) return;                       // left button / touch only
+    down = true;
+    el.classList.add('down');
+    if (!navigates) send({ t: 'press', id: k.id, down: true });
   });
-  el.addEventListener('mouseup', () => {
-    if (!down) return; down = false; el.classList.remove('down');
-    if (k.kind === 'folder') return;
-    if (k.kind === 'builtin' && k.action === 'back') return;
-    send({ t: 'press', id: k.id, down: false });
-  });
-  el.addEventListener('mouseleave', () => {
-    if (!down) return; down = false; el.classList.remove('down');
-    if (k.kind === 'folder') return;
-    if (k.kind === 'builtin' && k.action === 'back') return;
-    send({ t: 'press', id: k.id, down: false });
+  const release = () => {
+    if (!down) return;
+    down = false;
+    el.classList.remove('down');
+    if (!navigates) send({ t: 'press', id: k.id, down: false });
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointerleave', release);
+  el.addEventListener('pointercancel', release);
+  // navigation on click, so keyboard/programmatic clicks work too
+  el.addEventListener('click', () => {
+    if (isFolder) enterFolder(k.id);
+    else if (isBack) leaveFolder();
   });
   return el;
 }
 
-let __t = null;
+/* ---- chrome toggling -------------------------------------------------- */
+$('#fullscreen').onclick = () => {
+  kiosk = !kiosk;
+  document.body.classList.toggle('kiosk', kiosk);
+  render();
+};
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'f' && (ev.metaKey || ev.ctrlKey)) {
+    ev.preventDefault();
+    $('#fullscreen').click();
+  } else if (ev.key === 'Escape' && stack.length) {
+    leaveFolder();
+  }
+});
+
+let __rt = null;
 window.addEventListener('resize', () => {
-  clearTimeout(__t);
-  __t = setTimeout(render, 150);
+  clearTimeout(__rt);
+  __rt = setTimeout(render, 120);
 });
 
 boot();

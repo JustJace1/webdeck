@@ -14,7 +14,7 @@ No install step — no pip packages, just Python (3.9+, what macOS ships) and No
 for plugins. To pick up changes later: `git pull`. CI runs the whole test suite on
 Python 3.9 and 3.12.
 
-MEDIA: docs/screenshot-deck.png · docs/screenshot-config.png · docs/screenshot-decks.png
+MEDIA: docs/shot-landing.png · docs/shot-kiosk.png · docs/shot-config.png
 
 ---
 
@@ -28,6 +28,33 @@ MEDIA: docs/screenshot-deck.png · docs/screenshot-config.png · docs/screenshot
 
 They're deliberately separate: the deck page has no editing UI at all (nothing to
 mis-click while performing), and the configurator is where you build.
+
+## Kiosk mode — put the deck *inside* OBS
+
+Add `?chrome=0` to any deck URL and the page becomes a bare deck: no top bar, no
+page tabs, no hints, no scrollbars. Keys are sized to fit **both** dimensions of
+whatever pane it lands in — so it works in a short, wide OBS dock as happily as in
+a full browser window.
+
+```
+http://127.0.0.1:8090/streaming?chrome=0
+```
+
+| Flag | Same effect |
+|---|---|
+| `?chrome=0` | hide the top bar (recommended) |
+| `?kiosk=1`, `?fullscreen=1`, `?embed=1`, `?dock=1` | aliases |
+| `#kiosk` | alias, as a fragment |
+| `?page=N` | start on page N (0-based) |
+| `?deck=<id or path>` | pin a deck even if the path says otherwise |
+
+**OBS:** *View ▸ Docks ▸ Custom Browser Docks…* → name it, paste the URL above,
+apply. The dock is drag-resizable and the deck re-fits live; the ⤢ button in the
+top bar toggles the same mode (so does <kbd>⌘F</kbd>).
+
+Folder keys still work in kiosk mode — a slim breadcrumb appears in the corner
+while you're inside one, and the deck reserves space for it instead of covering
+a key.
 
 ## Several decks, each on its own path
 

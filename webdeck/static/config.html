@@ -7,42 +7,40 @@
 <link rel="stylesheet" href="/static/webdeck.css">
 <style>
   body { display: flex; flex-direction: column; }
-  .topbar select {
-    padding: 6px 9px; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--panel); color: var(--text); font: 13px inherit;
+  main {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    gap: 18px; padding: 28px 22px 56px;
   }
-  main { flex: 1; display: flex; flex-direction: column; align-items: center;
-         gap: 14px; padding: 20px 12px 40px; }
-  .crumb { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; min-height: 22px; }
-  .crumb b { color: var(--text); font-weight: 500; }
+  .topbar select {
+    width: auto; padding: 7px 10px; font: 500 12.5px/1 var(--sans);
+    border-radius: var(--r-1); background: var(--surface-2);
+  }
   .key { cursor: pointer; }
-  .key.empty { cursor: pointer; }
-  .key.selected { box-shadow: 0 0 0 2px var(--accent); }
-  .hint { color: var(--muted); font-size: 12px; text-align: center; }
-
-  .picker-group + .picker-group { margin-top: 16px; }
-  .picker-group h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em;
-                     color: var(--muted); margin: 0 0 6px; }
-  .picker-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px;
-                 border-radius: 10px; border: 1px solid transparent; cursor: pointer; }
-  .picker-item:hover { background: var(--panel-2); border-color: var(--line); }
-  .picker-item .pi-icon { width: 26px; height: 26px; display: grid; place-items: center; font-size: 18px; }
-  .picker-item .pi-icon img { width: 24px; height: 24px; }
-  .picker-item .pi-name { font-size: 13px; }
-  .picker-item .pi-sub { font-size: 11px; color: var(--muted); }
-  iframe.pi { width: 100%; height: 58vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-  .steps { display: flex; flex-direction: column; gap: 8px; }
-  .step { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
-          display: flex; align-items: center; gap: 8px; background: var(--panel-2); }
-  .step .n { font: 11px ui-monospace, Menlo, monospace; color: var(--muted); width: 16px; }
-  .step .nm { flex: 1; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .step input[type=number] { width: 62px; padding: 4px 6px; font-size: 12px;
-    border-radius: 6px; border: 1px solid var(--line); background: #0e1116; color: var(--text); }
-  .step .mini { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; padding: 2px 4px; }
-  .step .mini:hover { color: var(--text); }
-  @media (max-width: 620px) {
-    main { padding: 10px 6px 24px; gap: 10px; }
-    .topbar { padding: 8px 10px; gap: 8px; flex-wrap: wrap; }
+  .key.selected { box-shadow: 0 0 0 1.5px var(--accent); }
+  iframe.pi {
+    width: 100%; height: 56vh; border: 1px solid var(--line);
+    border-radius: var(--r-2); background: #fff;
+  }
+  /* multi-action steps (page-local; the stylesheet's .steps is the onboarding list) */
+  .steps { display: flex; flex-direction: column; gap: 8px; background: none; border: 0; }
+  .step {
+    display: flex; align-items: center; gap: 9px;
+    padding: 10px 12px; background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: var(--r-2);
+  }
+  .step .n { font: 400 11px/1 var(--mono); color: var(--ink-faint); width: 16px; }
+  .step .nm { flex: 1; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .step input[type=number] { width: 66px; padding: 5px 7px; font-size: 12px; }
+  .step .mini {
+    background: none; border: 0; color: var(--ink-mute); cursor: pointer;
+    padding: 2px 5px; font-size: 13px; border-radius: 5px;
+  }
+  .step .mini:hover { color: var(--ink); background: var(--surface-3); }
+  .picker-search input { font: 400 13px/1.4 var(--sans); }
+  .row { display: flex; gap: 10px; align-items: center; }
+  @media (max-width: 640px) {
+    main { padding: 14px 8px 36px; gap: 12px; }
+    .topbar select { max-width: 40vw; }
   }
 </style>
 </head>
@@ -80,6 +78,7 @@ let decks = [], deck = null, deckId = null, page = 0, path = [];
 let catalog = { builtins: [], plugins: [] };
 let pickerMode = null;       // {kind:'key'|'step', index}
 let pendingSteps = null;     // working copy while editing a multi-action
+let multiIndex = null;       // key index whose multi-action is being edited
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -264,43 +263,140 @@ function closeDrawer() {
 $('#scrim').onclick = closeDrawer;
 $('#drawer-close').onclick = closeDrawer;
 
-/* ---------- picker ---------- */
+/* ---------- picker (search + filters) ---------- */
+let pickerEntries = [];
+let pickerFilter = 'All';
+let pickerQuery = '';
+let pickerFocus = -1;
+
+function actionGroup(id, kind) {
+  if (kind === 'plugin') return 'Plugins';
+  if (id && id.startsWith('obs.')) return 'OBS';
+  if (id && id.startsWith('ptz.')) return 'PTZ';
+  if (['page', 'back', 'label', 'button', 'folder', 'multi'].includes(id)) return 'Deck';
+  return 'System';
+}
+
+function buildPickerEntries(mode) {
+  const entries = [];
+  if (mode.kind !== 'step') {
+    [
+      ['__button', 'Button', '⬜', 'A bare key — title only, runs nothing'],
+      ['__folder', 'Folder', '📁', 'A key that opens a sub-deck'],
+      ['__multi', 'Multi action', '⛓', 'Run several actions in a row'],
+      ['__back', 'Back', '↩', 'Leave the current folder'],
+    ].forEach(([id, name, icon, desc]) => entries.push({
+      special: id, name, icon, sub: desc, group: 'Deck',
+      groupTitle: 'Keys',
+    }));
+  }
+  catalog.builtins.forEach(b => entries.push({
+    kind: 'builtin', action: b.id, name: b.name, icon: b.icon || '•',
+    sub: b.description || '', group: actionGroup(b.id, 'builtin'),
+  }));
+  catalog.plugins.forEach(p => (p.actions || []).forEach(a => entries.push({
+    kind: 'plugin', action: a.uuid, plugin: p.id, name: a.name,
+    icon: a.icon ? `<img src="${esc(a.icon)}" alt="">` : '🔌',
+    sub: `${p.name} · v${p.version}`, group: 'Plugins',
+  })));
+  return entries;
+}
+
 function openPicker(index, mode) {
   pickerMode = mode || { kind: 'key', index };
-  const structural = [
-    { id: '__button', name: 'Button', icon: '⬜', desc: 'A bare key — title only, runs nothing' },
-    { id: '__folder', name: 'Folder', icon: '📁', desc: 'A key that opens a sub-deck' },
-    { id: '__multi', name: 'Multi action', icon: '⛓', desc: 'Run several actions in a row' },
-    { id: '__back', name: 'Back', icon: '↩', desc: 'Leave the current folder' },
-  ];
-  const parts = ['<div class="picker-group"><h3>Keys</h3>'];
-  structural.forEach(s => parts.push(item(s.icon, s.name, s.desc, `data-special="${s.id}"`)));
-  parts.push('</div><div class="picker-group"><h3>Built-in actions</h3>');
-  catalog.builtins.forEach(b => parts.push(
-    item(b.icon || '•', b.name, b.description || '',
-         `data-kind="builtin" data-action="${esc(b.id)}"`)));
-  parts.push('</div>');
-  if (catalog.plugins.length) {
-    parts.push('<div class="picker-group"><h3>Plugins</h3>');
-    catalog.plugins.forEach(p => (p.actions || []).forEach(a => parts.push(
-      item(a.icon ? `<img src="${esc(a.icon)}" alt="">` : '🔌', a.name,
-           `${p.name} · v${p.version}`,
-           `data-kind="plugin" data-action="${esc(a.uuid)}" data-plugin="${esc(p.id)}"`))));
-    parts.push('</div>');
-  } else {
-    parts.push('<div class="picker-group"><h3>Plugins</h3><p class="meta">none installed — ' +
-      'drop .sdPlugin bundles in ~/.webdeck/plugins</p></div>');
+  pickerEntries = buildPickerEntries(pickerMode);
+  pickerFilter = 'All';
+  pickerQuery = '';
+  pickerFocus = -1;
+
+  const groups = ['All', 'Deck', 'OBS', 'PTZ', 'System'];
+  if (catalog.plugins.length) groups.push('Plugins');
+  const filters = groups.map(g =>
+    `<button class="tab small${g === 'All' ? ' active' : ''}" data-filter="${g}">${g}</button>`).join('');
+
+  openDrawer(pickerMode.kind === 'step' ? 'Add a step' : 'Choose an action',
+    `<div class="picker-search">
+       <input type="text" id="picker-q" placeholder="Search actions…" autocomplete="off">
+       <div class="picker-filters">${filters}</div>
+     </div>
+     <div id="picker-list"></div>`, []);
+
+  const q = $('#picker-q');
+  q.addEventListener('input', () => { pickerQuery = q.value.toLowerCase().trim(); renderPicker(); });
+  q.addEventListener('keydown', onPickerKey);
+  document.querySelectorAll('[data-filter]').forEach(btn => {
+    btn.onclick = () => {
+      pickerFilter = btn.dataset.filter;
+      document.querySelectorAll('[data-filter]').forEach(b =>
+        b.classList.toggle('active', b.dataset.filter === pickerFilter));
+      renderPicker();
+    };
+  });
+  renderPicker();
+  setTimeout(() => q.focus(), 60);
+}
+
+function filteredEntries() {
+  return pickerEntries.filter(e => {
+    if (pickerFilter !== 'All' && e.group !== pickerFilter) return false;
+    if (!pickerQuery) return true;
+    return (e.name + ' ' + (e.sub || '') + ' ' + e.group).toLowerCase().includes(pickerQuery);
+  });
+}
+
+function renderPicker() {
+  const list = $('#picker-list');
+  if (!list) return;
+  const entries = filteredEntries();
+  pickerFocus = Math.min(pickerFocus, entries.length - 1);
+  if (!entries.length) {
+    list.innerHTML = '<div class="picker-empty">Nothing matches “' + esc(pickerQuery) + '”.</div>';
+    return;
   }
-  openDrawer(pickerMode.kind === 'step' ? 'Add a step' : 'Choose an action', parts.join(''), []);
-  document.querySelectorAll('.picker-item').forEach(node => {
+  const byGroup = new Map();
+  entries.forEach(e => {
+    const key = e.groupTitle || e.group;
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(e);
+  });
+  const order = ['Keys', 'Deck', 'OBS', 'PTZ', 'System', 'Plugins'];
+  const parts = [];
+  [...byGroup.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b)).forEach(group => {
+    parts.push(`<div class="picker-group"><h3>${esc(group)}</h3>`);
+    byGroup.get(group).forEach(e => {
+      const idx = entries.indexOf(e);
+      const attrs = e.special
+        ? `data-special="${e.special}"`
+        : `data-kind="${e.kind}" data-action="${esc(e.action)}"` +
+          (e.plugin ? ` data-plugin="${esc(e.plugin)}"` : '');
+      parts.push(`<div class="picker-item${idx === pickerFocus ? ' focus' : ''}" data-idx="${idx}" ${attrs}>
+        <div class="pi-icon">${e.icon}</div>
+        <div><div class="pi-name">${esc(e.name)}</div>
+        <div class="pi-sub">${esc(e.sub || '')}</div></div></div>`);
+    });
+    parts.push('</div>');
+  });
+  list.innerHTML = parts.join('');
+  list.querySelectorAll('.picker-item').forEach(node => {
     node.onclick = () => chooseAction(node, pickerMode);
   });
 }
-function item(icon, name, sub, attrs) {
-  return `<div class="picker-item" ${attrs}>
-    <div class="pi-icon">${icon}</div>
-    <div><div class="pi-name">${esc(name)}</div>
-    <div class="pi-sub">${esc(sub || '')}</div></div></div>`;
+
+function onPickerKey(ev) {
+  const entries = filteredEntries();
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    pickerFocus = ev.key === 'ArrowDown'
+      ? Math.min(entries.length - 1, pickerFocus + 1)
+      : Math.max(0, pickerFocus - 1);
+    renderPicker();
+    document.querySelector('.picker-item.focus')?.scrollIntoView({ block: 'nearest' });
+  } else if (ev.key === 'Enter') {
+    const target = entries[pickerFocus >= 0 ? pickerFocus : 0];
+    if (target) chooseAction({ dataset: {
+      special: target.special, kind: target.kind,
+      action: target.action, plugin: target.plugin } }, pickerMode);
+  }
 }
 
 async function chooseAction(node, mode) {
@@ -310,7 +406,7 @@ async function chooseAction(node, mode) {
 
   if (mode.kind === 'step') {
     pendingSteps.push({ action: spec, delay: 0 });
-    renderSteps();
+    reopenMultiEditor();          // the picker replaced the editor; bring it back
     return;
   }
   try {
@@ -422,6 +518,7 @@ function editorFolder(index, inst, remove) {
 }
 
 function editorMulti(index, inst, remove) {
+  multiIndex = index;
   pendingSteps = JSON.parse(JSON.stringify(inst.steps || []));
   const html = `
     <p class="meta">Steps run top to bottom when the key is pressed. Each step can be a
@@ -477,6 +574,25 @@ function renderSteps() {
     del.onclick = () => { pendingSteps.splice(i, 1); renderSteps(); };
     wrap.appendChild(row);
   });
+}
+
+function reopenMultiEditor() {
+  const inst = keysAt()[multiIndex];
+  if (!inst) { renderSteps(); return; }
+  const name = document.querySelector('#multi-name')?.value;
+  const copy = JSON.parse(JSON.stringify(inst));
+  copy.steps = pendingSteps;
+  if (name !== undefined) copy.name = name;
+  const remove = document.createElement('button');
+  remove.className = 'danger';
+  remove.textContent = 'Remove key';
+  remove.onclick = async () => {
+    try {
+      await api('/api/key/delete', { deck: deckId, page, path, index: multiIndex });
+      closeDrawer(); await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  editorMulti(multiIndex, copy, remove);
 }
 
 function fieldHtml(f, value, dyn) {
