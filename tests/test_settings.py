@@ -236,6 +236,26 @@ class TestSettingsHTTP(unittest.TestCase):
         self.assertEqual(body["scenes"], ["Main", "Gameplay"])
         self.assertIn("Mic/Aux", body["sources"])
 
+    def test_ptz_settings_roundtrip(self):
+        status, body = self.req("/api/settings", {"ptz": {
+            "host": "192.168.1.60", "port": 52381, "protocol": "visa-ip"}})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["ptz"]["host"], "192.168.1.60")
+        self.assertEqual(int(body["ptz"]["port"]), 52381)
+        self.assertEqual(body["ptz"]["protocol"], "visa-ip")
+        status, body = self.req("/api/settings")
+        self.assertEqual(body["ptz"]["host"], "192.168.1.60")
+
+    def test_ptz_test_endpoint(self):
+        from test_ptz import FakeHTTPCamera
+        cam = FakeHTTPCamera()
+        self.addCleanup(cam.close)
+        self.req("/api/settings", {"ptz": {"host": "127.0.0.1", "port": cam.port,
+                                           "protocol": "http"}})
+        status, body = self.req("/api/settings/test", {"service": "ptz"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"], body)
+
     def test_connection_test_reports_failure(self):
         self.req("/api/settings", {"obs": {"host": "127.0.0.1", "port": 9}})
         status, body = self.req("/api/settings/test", {})

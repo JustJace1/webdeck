@@ -56,6 +56,7 @@
   <a class="btn small" id="open-deck" href="#" target="_blank">Open deck</a>
   <button class="btn small" id="deck-settings">Deck settings</button>
   <button class="btn small" id="obs-settings">OBS</button>
+  <button class="btn small" id="ptz-settings">PTZ</button>
   <a class="btn small" href="/">All decks</a>
 </div>
 
@@ -603,6 +604,58 @@ $('#obs-settings').onclick = async () => {
     } else {
       out.className = 'bad-text';
       out.textContent = res.error || 'failed';
+    }
+  };
+};
+
+/* ---------- PTZ settings ---------- */
+$('#ptz-settings').onclick = async () => {
+  const s = await api('/api/settings');
+  const cam = s.ptz || {};
+  const html = `
+    <h3 class="sec">PTZ camera</h3>
+    <p class="meta">One camera for the whole deck. Works with PTZOptics and any
+      VISCA-over-IP camera; no plugin needed.</p>
+    <label class="field"><span>Address</span>
+      <input id="ptz-host" value="${esc(cam.host || '')}" placeholder="192.168.1.100"></label>
+    <label class="field"><span>Protocol</span>
+      <select id="ptz-proto">
+        <option value="visa-ip"${(cam.protocol || 'visa-ip') === 'visa-ip' ? ' selected' : ''}>VISCA over IP (UDP 52381)</option>
+        <option value="http"${cam.protocol === 'http' ? ' selected' : ''}>PTZOptics HTTP CGI (port 80)</option>
+      </select></label>
+    <label class="field"><span>Port</span>
+      <input id="ptz-port" value="${esc(cam.port || '')}" placeholder="default for the protocol"></label>
+    <div class="row" style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+      <button class="ghost" id="ptz-test">Test camera</button>
+      <span id="ptz-out" class="meta"></span>
+    </div>
+    <div class="meta">VISCA needs the camera's "VISCA over IP" control enabled in its
+      web UI. HTTP CGI works on PTZOptics G2/G3 cameras out of the box.</div>`;
+
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    await api('/api/settings', { ptz: {
+      host: $('#ptz-host').value, protocol: $('#ptz-proto').value,
+      port: $('#ptz-port').value } });
+    toast('camera saved'); closeDrawer();
+  };
+  openDrawer('PTZ settings', html, [save]);
+
+  $('#ptz-test').onclick = async () => {
+    const out = $('#ptz-out');
+    out.className = 'meta'; out.textContent = 'trying…';
+    await api('/api/settings', { ptz: {
+      host: $('#ptz-host').value, protocol: $('#ptz-proto').value,
+      port: $('#ptz-port').value } });
+    const res = await api('/api/settings/test', { service: 'ptz' });
+    if (res.ok) {
+      out.className = 'ok-text';
+      out.textContent = res.reply ? `answered: ${res.reply}` :
+        `reachable (${res.body || 'no inquiry reply'})`;
+    } else {
+      out.className = 'bad-text';
+      out.textContent = res.error || 'no answer';
     }
   };
 };

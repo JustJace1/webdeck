@@ -513,6 +513,123 @@ register(Builtin(
     description="Kept for keys created before OBS was split into separate actions."))
 
 
+# -- PTZ cameras (VISCA over IP / PTZOptics HTTP CGI) ------------------------
+# Connection lives in Settings (host/port/protocol), so each key is just a verb.
+
+def ptz_camera(runtime):
+    from . import ptz
+    settings = {}
+    if runtime is not None and hasattr(runtime, "ptz_settings"):
+        settings = runtime.ptz_settings() or {}
+    return ptz.camera_for(settings)
+
+
+def _ptz_error(exc):
+    return {"flash": "alert", "log": f"PTZ: {exc}"}
+
+
+def _run_ptz_preset(cfg, runtime, key):
+    try:
+        number = int(cfg.get("preset") or 0)
+        ptz_camera(runtime).preset_recall(number)
+        return {"title": f"P{number}", "flash": "ok", "log": f"PTZ preset {number}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_preset_save(cfg, runtime, key):
+    try:
+        number = int(cfg.get("preset") or 0)
+        ptz_camera(runtime).preset_set(number)
+        return {"flash": "ok", "log": f"PTZ preset {number} saved"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_home(cfg, runtime, key):
+    try:
+        ptz_camera(runtime).home()
+        return {"flash": "ok", "log": "PTZ home"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_move(cfg, runtime, key):
+    try:
+        direction = cfg.get("direction") or "left"
+        ptz_camera(runtime).nudge(
+            direction,
+            pan_speed=int(cfg.get("pan_speed") or 8),
+            tilt_speed=int(cfg.get("tilt_speed") or 8),
+            duration_ms=int(cfg.get("duration") or 400))
+        return {"flash": "ok", "log": f"PTZ move {direction}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_zoom(cfg, runtime, key):
+    try:
+        direction = cfg.get("direction") or "in"
+        ptz_camera(runtime).zoom_nudge(
+            direction,
+            speed=int(cfg.get("speed") or 4),
+            duration_ms=int(cfg.get("duration") or 400))
+        return {"flash": "ok", "log": f"PTZ zoom {direction}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_focus(cfg, runtime, key):
+    try:
+        mode = cfg.get("mode") or "auto"
+        ptz_camera(runtime).focus(mode)
+        return {"flash": "ok", "log": f"PTZ focus {mode}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+PTZ_NOTE = "Camera address comes from Settings ▸ PTZ"
+
+register(Builtin(
+    "ptz.preset", "PTZ: Preset", "🎯",
+    [Field("preset", "Preset number", type="number", default=1,
+           hint="0–254; recall the stored position")],
+    _run_ptz_preset, description=PTZ_NOTE))
+
+register(Builtin(
+    "ptz.preset.save", "PTZ: Save preset", "📌",
+    [Field("preset", "Preset number", type="number", default=1)],
+    _run_ptz_preset_save, description=PTZ_NOTE))
+
+register(Builtin(
+    "ptz.home", "PTZ: Home", "🏠", [],
+    _run_ptz_home, description=PTZ_NOTE))
+
+register(Builtin(
+    "ptz.move", "PTZ: Move", "🕹",
+    [Field("direction", "Direction", type="select", default="left",
+           options=["left", "right", "up", "down", "upleft", "upright",
+                    "downleft", "downright"]),
+     Field("pan_speed", "Pan speed (1–24)", type="number", default=8),
+     Field("tilt_speed", "Tilt speed (1–20)", type="number", default=8),
+     Field("duration", "Move for (ms)", type="number", default=400)],
+    _run_ptz_move, description=PTZ_NOTE + "; moves then stops automatically"))
+
+register(Builtin(
+    "ptz.zoom", "PTZ: Zoom", "🔍",
+    [Field("direction", "Direction", type="select", default="in",
+           options=["in", "out"]),
+     Field("speed", "Zoom speed (0–7)", type="number", default=4),
+     Field("duration", "Zoom for (ms)", type="number", default=400)],
+    _run_ptz_zoom, description=PTZ_NOTE))
+
+register(Builtin(
+    "ptz.focus", "PTZ: Focus", "🔭",
+    [Field("mode", "Mode", type="select", default="auto",
+           options=["auto", "manual", "stop"])],
+    _run_ptz_focus, description=PTZ_NOTE))
+
+
 # -- page switch -------------------------------------------------------------
 def _run_page(cfg, runtime, key):
     target = cfg.get("page")

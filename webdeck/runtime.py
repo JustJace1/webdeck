@@ -64,7 +64,10 @@ class Runtime:
         cols, rows = DEFAULT_GRID["cols"], DEFAULT_GRID["rows"]
         return {
             "version": 2,
-            "settings": {"obs": {"host": "127.0.0.1", "port": 4455, "password": ""}},
+            "settings": {
+                "obs": {"host": "127.0.0.1", "port": 4455, "password": ""},
+                "ptz": {"host": "", "port": "", "protocol": "visa-ip"},
+            },
             "decks": [{
                 "id": uuid.uuid4().hex[:8],
                 "name": "Main",
@@ -119,6 +122,10 @@ class Runtime:
         obs.setdefault("host", "127.0.0.1")
         obs.setdefault("port", 4455)
         obs.setdefault("password", "")
+        cam = settings.setdefault("ptz", {})
+        cam.setdefault("host", "")
+        cam.setdefault("port", "")
+        cam.setdefault("protocol", "visa-ip")
         decks = self.config.setdefault("decks", [])
         if not decks:
             self.config["decks"] = self._default_config()["decks"]
@@ -191,12 +198,15 @@ class Runtime:
     def obs_settings(self):
         return self.config.get("settings", {}).get("obs", {}) or {}
 
+    def ptz_settings(self):
+        return self.config.get("settings", {}).get("ptz", {}) or {}
+
     def masked_settings(self):
         obs = dict(self.obs_settings())
         password = obs.pop("password", "") or ""
         obs["has_password"] = bool(password)
         obs["password"] = ""
-        return {"obs": obs}
+        return {"obs": obs, "ptz": dict(self.ptz_settings())}
 
     def update_global_settings(self, incoming):
         from . import obs as obs_mod
@@ -212,6 +222,16 @@ class Runtime:
             current["password"] = ""
         elif password not in (None, "", "********"):
             current["password"] = password
+        ptz_in = (incoming or {}).get("ptz")
+        if ptz_in is not None:
+            cam = dict(self.ptz_settings())
+            for field in ("host", "protocol"):
+                if ptz_in.get(field) not in (None, ""):
+                    cam[field] = str(ptz_in[field]).strip()
+            if ptz_in.get("port") not in (None, ""):
+                cam["port"] = int(ptz_in["port"])
+            with self.lock:
+                self.config.setdefault("settings", {})["ptz"] = cam
         with self.lock:
             self.config.setdefault("settings", {})["obs"] = current
             self.save()
@@ -511,6 +531,16 @@ class Runtime:
             return (settings.get("scene") or "scene")[:12]
         if bi.id == "obs":
             return settings.get("command", "obs")[:10]
+        if bi.id.startswith("ptz."):
+            if bi.id in ("ptz.preset", "ptz.preset.save"):
+                return f"P{settings.get('preset', '')}"
+            if bi.id == "ptz.move":
+                return str(settings.get("direction", "move"))[:8]
+            if bi.id == "ptz.zoom":
+                return "zoom " + str(settings.get("direction", "in"))
+            if bi.id == "ptz.focus":
+                return "focus " + str(settings.get("mode", "auto"))
+            return "PTZ"
         if bi.id == "app":
             return os.path.splitext(os.path.basename(settings.get("app", "")))[0][:10]
         return settings.get("title") or ""

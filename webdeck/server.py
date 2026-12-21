@@ -452,6 +452,11 @@ class App:
                     if path == "/api/settings":
                         return self._json(rt.update_global_settings(body))
                     if path == "/api/settings/test":
+                        service = (body or {}).get("service", "obs")
+                        if service == "ptz":
+                            from . import ptz as ptz_mod
+                            return self._json(ptz_mod.camera_for(
+                                rt.ptz_settings()).probe())
                         from . import obs as obs_mod
                         cfg = rt.obs_settings()
                         try:

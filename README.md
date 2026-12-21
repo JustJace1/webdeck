@@ -100,6 +100,11 @@ ids it found — send me that and the mapping gets adjusted.
 | **OBS: Scene** | switch program scene (dropdown from OBS) |
 | **OBS: Mute source** | toggle mute on a source (dropdown from OBS) |
 | **OBS: Toggle source** | show/hide a source in a scene |
+| **PTZ: Preset / Save preset** | recall or store a camera preset — no plugin needed |
+| **PTZ: Home** | send the camera home |
+| **PTZ: Move** | nudge pan/tilt (direction, speeds, duration) and stop automatically |
+| **PTZ: Zoom** | zoom in/out for a set duration |
+| **PTZ: Focus** | auto / manual |
 | **Run command** | any shell command, foreground or background |
 | **Open app / Open URL** | `open -a` / default browser |
 | **Media control / Volume** | play-pause, next, previous / up, down, mute |
@@ -109,6 +114,23 @@ ids it found — send me that and the mapping gets adjusted.
 OBS connection (host/port/password) lives in **one place**: the configurator's
 **OBS** button. The password is never sent back to the browser — the field says
 “stored — leave blank to keep”, and there's a *clear stored password* checkbox.
+
+## PTZ cameras (instead of the PTZOptics plugin)
+
+Camera address lives in **PTZ** in the configurator (one camera for the deck),
+and every key is just a verb: *PTZ: Preset 3*, *PTZ: Move left*, *PTZ: Zoom in*.
+
+Two transports, both built in:
+
+| Protocol | Use when | Notes |
+|---|---|---|
+| **VISCA over IP** (UDP 52381) | most PTZ cameras | enable "VISCA over IP" in the camera's web UI |
+| **PTZOptics HTTP CGI** (port 80) | PTZOptics G2/G3 | `http://<ip>/cgi-bin/ptzctrl.cgi`, works out of the box |
+
+**Test camera** in that panel sends a real inquiry (VISCA pan/tilt-position) or a
+`get_imageattr` request and reports what answered. Movement keys are
+move-then-stop: the camera moves for the configured duration and stops itself,
+so a key press never leaves the camera panning forever.
 
 ## Plugins
 
@@ -244,7 +266,7 @@ client also being the OBS transport), `webdeck/plugins.py` is the plugin host,
 ## Tests
 
 ```bash
-python3 -m webdeck selftest      # 154 tests, ~34s
+python3 -m webdeck selftest      # 180 tests, ~40s
 ```
 
 Coverage: WebSocket framing/handshake/fragmentation, plugin manifests in odd
