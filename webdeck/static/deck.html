@@ -191,12 +191,13 @@ function keyEl(k, i) {
     inner.push(`<div class="sub ${k.muted ? 'bad' : 'good'}">${esc(k.subtitle)}</div>`);
   }
   if (k.timer) {
-    const left = Math.max(0, Math.round(k.timer.remaining));
+    // ceil: show the full length when it starts, and hit 0:00 exactly at the end
+    const left = Math.max(0, Math.ceil(k.timer.remaining));
     const mm = Math.floor(left / 60);
     const ss = String(left % 60).padStart(2, '0');
     const pct = Math.max(0, Math.min(100, k.timer.pct));
     inner.push(`<div class="time">${mm}:${ss}</div>`);
-    inner.push(`<div class="keybar${left <= 0 ? ' done' : ''}"><i style="width:${pct}%"></i></div>`);
+    inner.push(`<div class="keybar${left <= 0 ? ' done' : ''}"><i style="width:${left <= 0 ? 0 : pct}%"></i></div>`);
   }
   const camNo = k.cam || ((k.kind === 'builtin' && (k.action || '').startsWith('ptz.'))
     ? Math.max(1, Math.min(5, Number((k.settings || {}).camera) || 1)) : null);

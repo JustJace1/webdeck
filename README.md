@@ -172,10 +172,16 @@ restart** — handy for "last five minutes" live counting. The timer lives on th
 server, so it keeps running if you reload the deck or open it on a phone, and it
 turns red at zero.
 
-The scene timer can also **do something when it ends** — *When it ends* →
-`back to the previous scene` (whatever was live when you pressed it, remembered
-across restarts) or `another scene` (picked from the OBS scene list). Default is
-`nothing`, which leaves the scene alone.
+Every timed key has a **When it ends** choice:
+
+| Key | Default | Options |
+|---|---|---|
+| **Scene + timer** | `nothing` | `previous` (back to whatever was live when you pressed, remembered across restarts), `another` + a scene dropdown |
+| **Source + timer** | `revert` | `revert` puts the source back how it was (show 30s → hide), `nothing` leaves it |
+| **Filter + timer** | `nothing` | `revert` switches the filter back, `nothing` leaves it |
+
+The countdown reaches `0:00` exactly (and the bar empties) rather than stopping a
+second short.
 
 ## PTZ cameras (instead of the PTZOptics plugin)
 

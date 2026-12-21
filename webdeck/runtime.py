@@ -304,6 +304,8 @@ class Runtime:
         if not entry:
             return None
         remaining = max(0.0, entry["ends"] - time.time())
+        if entry.get("done") and remaining < 1.0:
+            remaining = 0.0
         total = entry["total"] or 1
         return {"remaining": round(remaining, 1), "total": total,
                 "pct": round(100.0 * remaining / total, 1)}
@@ -332,6 +334,11 @@ class Runtime:
                     second = int(max(0, entry["ends"] - now))
                     if last_second.get(key_id) != second:
                         last_second[key_id] = second
+                        changed = True
+                    if now >= entry["ends"] and not entry.get("done"):
+                        # one last notify at exactly zero, otherwise the client
+                        # keeps whatever it received just under 1s (0:01)
+                        entry["done"] = True
                         changed = True
                     if (now >= entry["ends"] and not entry.get("fired")
                             and entry.get("on_end")):

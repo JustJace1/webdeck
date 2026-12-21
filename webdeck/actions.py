@@ -504,11 +504,11 @@ def _scene_for(runtime, cfg):
         return ""
 
 
-def _toggle_visibility(runtime, scene, source):
-    """Flip a source's visibility the way obs-websocket v5 actually allows.
+def _scene_item_id(runtime, scene, source):
+    """The scene item id for a source, or a clear error.
 
-    There is no ToggleSceneItem in v5 — only SetSceneItemEnabled — so read the
-    item id and its current state, then set the opposite.
+    obs-websocket v5 has no ToggleSceneItem — only SetSceneItemEnabled — so
+    everything here reads the id and the current state, then sets a value.
     """
     if not scene:
         raise RuntimeError("no scene: set one on the key, or open a scene in OBS")
@@ -521,14 +521,27 @@ def _toggle_visibility(runtime, scene, source):
     item_id = found.get("sceneItemId")
     if item_id is None:
         raise RuntimeError(f"OBS has no source {source!r} in scene {scene!r}")
+    return item_id
+
+
+def _visibility(runtime, scene, item_id):
     info = _obs_call(runtime, "GetSceneItemEnabled",
                      {"sceneName": scene, "sceneItemId": item_id}) or {}
-    shown = not bool(info.get("sceneItemEnabled"))
+    return bool(info.get("sceneItemEnabled"))
+
+
+def _set_visibility(runtime, scene, source, item_id, shown):
     _obs_call(runtime, "SetSceneItemEnabled",
               {"sceneName": scene, "sceneItemId": item_id,
-               "sceneItemEnabled": shown})
-    _obs_live(runtime, visible={scene: {source: shown}})
-    return shown
+               "sceneItemEnabled": bool(shown)})
+    _obs_live(runtime, visible={scene: {source: bool(shown)}})
+    return bool(shown)
+
+
+def _toggle_visibility(runtime, scene, source):
+    item_id = _scene_item_id(runtime, scene, source)
+    return _set_visibility(runtime, scene, source, item_id,
+                           not _visibility(runtime, scene, item_id))
 
 
 def _run_visibility(cfg, runtime, key):
@@ -544,18 +557,41 @@ def _run_visibility(cfg, runtime, key):
         return _obs_error(exc)
 
 
+def _start_countdown(runtime, key, cfg, seconds, on_end=None, meta=None):
+    start = getattr(runtime, "start_timer", None)
+    if start is None:
+        return
+    try:
+        start(key, seconds, on_end=on_end, meta=meta)
+    except TypeError:                            # older runtime: no callbacks
+        start(key, seconds)
+
+
 def _run_visibility_timer(cfg, runtime, key):
-    """Show/hide a source and (re)start this key's countdown."""
+    """Flip a source and start the countdown; hide/show it again when it ends."""
     source = (cfg.get("source") or "").strip()
     if not source:
         return {"flash": "alert", "log": "no source selected"}
     try:
         scene = _scene_for(runtime, cfg)
-        shown = _toggle_visibility(runtime, scene, source)
-        _start_timer(runtime, key, cfg)
-        state = "" if shown is None else (" shown" if shown else " hidden")
+        item_id = _scene_item_id(runtime, scene, source)
+        before = _visibility(runtime, scene, item_id)
+        shown = _set_visibility(runtime, scene, source, item_id, not before)
+
+        then = (cfg.get("then") or "revert").strip()
+        on_end = None
+        if then == "revert":
+            def restore(before=before, item_id=item_id, scene=scene, source=source):
+                _set_visibility(runtime, scene, source, item_id, before)
+            on_end = restore
+
+        seconds = _timer_seconds(cfg)
+        _start_countdown(runtime, key, cfg, seconds, on_end=on_end,
+                         meta={"previous_visible": before})
+        tail = f" · back to {'shown' if before else 'hidden'}" if on_end else ""
         return {"title": source[:12], "flash": "ok",
-                "log": f"OBS {source}{state} in {scene} · {_mmss(_timer_seconds(cfg))}"}
+                "log": f"OBS {source} {'shown' if shown else 'hidden'} in {scene}"
+                       f" · {_mmss(seconds)}{tail}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
 
@@ -578,13 +614,17 @@ def _filter_enabled(runtime, source, name):
     return False
 
 
-def _toggle_filter(runtime, source, name):
-    enabled = not _filter_enabled(runtime, source, name)
+def _set_filter(runtime, source, name, enabled):
     _obs_call(runtime, "SetSourceFilterEnabled",
               {"sourceName": source, "filterName": name,
-               "filterEnabled": enabled})
-    _obs_live(runtime, filters={source: {name: enabled}})
-    return enabled
+               "filterEnabled": bool(enabled)})
+    _obs_live(runtime, filters={source: {name: bool(enabled)}})
+    return bool(enabled)
+
+
+def _toggle_filter(runtime, source, name):
+    return _set_filter(runtime, source, name,
+                       not _filter_enabled(runtime, source, name))
 
 
 def _run_filter_toggle(cfg, runtime, key):
@@ -655,17 +695,29 @@ def _run_scene_timer(cfg, runtime, key):
 
 
 def _run_filter_timer(cfg, runtime, key):
-    """Toggle a filter and (re)start the countdown on this key."""
+    """Toggle a filter, start the countdown, optionally put it back at zero."""
     source = (cfg.get("source") or "").strip()
     name = (cfg.get("filter") or "").strip()
     if not source or not name:
         return {"flash": "alert", "log": "pick a source and a filter"}
     try:
-        enabled = _toggle_filter(runtime, source, name)
-        _start_timer(runtime, key, cfg)
+        before = _filter_enabled(runtime, source, name)
+        enabled = _set_filter(runtime, source, name, not before)
+
+        then = (cfg.get("then") or "nothing").strip()
+        on_end = None
+        if then == "revert":
+            def restore(before=before):
+                _set_filter(runtime, source, name, before)
+            on_end = restore
+
+        seconds = _timer_seconds(cfg)
+        _start_countdown(runtime, key, cfg, seconds, on_end=on_end,
+                         meta={"previous_enabled": before})
+        tail = f" · back {'on' if before else 'off'}" if on_end else ""
         return {"title": name[:12], "flash": "ok",
                 "log": f"OBS filter {name} {'on' if enabled else 'off'}"
-                       f" · {_mmss(_timer_seconds(cfg))}"}
+                       f" · {_mmss(seconds)}{tail}"}
     except Exception as exc:                     # noqa: BLE001
         return _obs_error(exc)
 
@@ -682,6 +734,12 @@ OBS_FILTER_FIELD = Field("filter", "Filter", type="select", options_source="obs.
 TIMER_MINUTES = Field("minutes", "Countdown minutes", type="number", default=5)
 TIMER_SECONDS = Field("seconds", "Countdown seconds", type="number", default=0,
                       hint="press the key again to restart")
+SOURCE_THEN = Field("then", "When it ends", type="select", default="revert",
+                    options=["revert", "nothing"],
+                    hint="revert: put the source back how it was · nothing: leave it")
+FILTER_THEN = Field("then", "When it ends", type="select", default="nothing",
+                    options=["revert", "nothing"],
+                    hint="revert: switch the filter back · nothing: leave it")
 SCENE_THEN = Field("then", "When it ends", type="select", default="nothing",
                    options=["nothing", "previous", "another"],
                    hint="nothing · back to the previous scene · another scene")
@@ -705,12 +763,14 @@ OBS_ACTIONS = [
     ("obs.source.filter.toggle", "OBS: Filter toggle", "🎨", _run_filter_toggle,
      [OBS_SOURCE_FIELD, OBS_FILTER_FIELD]),
     ("obs.source.filter.timer", "OBS: Filter + timer", "⏳", _run_filter_timer,
-     [OBS_SOURCE_FIELD, OBS_FILTER_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
+     [OBS_SOURCE_FIELD, OBS_FILTER_FIELD, TIMER_MINUTES, TIMER_SECONDS,
+      FILTER_THEN]),
     ("obs.source.mute.toggle", "OBS: Mute source", "🔇", _run_mute, [OBS_SOURCE_FIELD]),
     ("obs.source.visibility.toggle", "OBS: Toggle source", "👁", _run_visibility,
      [OBS_SCENE_FIELD, OBS_SOURCE_FIELD]),
     ("obs.source.visibility.timer", "OBS: Source + timer", "🕒", _run_visibility_timer,
-     [OBS_SCENE_FIELD, OBS_SOURCE_FIELD, TIMER_MINUTES, TIMER_SECONDS]),
+     [OBS_SCENE_FIELD, OBS_SOURCE_FIELD, TIMER_MINUTES, TIMER_SECONDS,
+      SOURCE_THEN]),
 ]
 
 for _id, _name, _icon, _run, _fields in OBS_ACTIONS:

@@ -220,6 +220,23 @@ class TestTimers(LiveCase):
         self.rt.start_timer(inst["id"], 60)
         self.assertGreater(self.view(0)["timer"]["remaining"], 58)
 
+    def test_timer_pushes_exactly_zero(self):
+        """The last state pushed must be 0:00 — not 0.9s left, or the key sticks."""
+        self.key(0, action="obs.scene.timer", settings={"scene": "Slides"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        self.rt.start_timer(inst["id"], 2)
+        seen = []
+        deadline = time.time() + 6
+        while time.time() < deadline:
+            view = self.view(0)
+            seen.append(view["timer"]["remaining"])
+            if view["timer"]["remaining"] == 0.0:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.view(0)["timer"]["remaining"], 0.0)
+        self.assertEqual(self.view(0)["timer"]["pct"], 0.0)
+        self.assertTrue(self.rt.timers[inst["id"]].get("done"))
+
     def test_timer_reaches_zero_and_stays(self):
         self.key(0, action="obs.scene.timer", settings={"scene": "Slides"})
         inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
@@ -385,6 +402,51 @@ class TestTimedActions(LiveCase):
         # second press happens while Slides is live; "previous" must stay Camera
         actions.get("obs.scene.timer").run(settings, self.rt, inst["id"])
         self.assertEqual(self.rt.timers[inst["id"]]["previous"], "Camera")
+
+    def test_source_timer_hides_the_source_again_when_it_ends(self):
+        self.key(0, action="obs.source.visibility.timer",
+                 settings={"scene": "Main", "source": "Camera",
+                           "minutes": 0, "seconds": 1, "then": "revert"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        settings = {"scene": "Main", "source": "Camera", "minutes": 0,
+                    "seconds": 1, "then": "revert"}
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], False)
+        out = actions.get("obs.source.visibility.timer").run(settings, self.rt,
+                                                             inst["id"])
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("back to hidden", out["log"])
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], True)   # shown now
+        self.assertTrue(wait_for(
+            lambda: self.fake.items["Main"]["Camera"][1] is False, timeout=6),
+            self.fake.items["Main"])
+        self.assertEqual(self.view(0)["subtitle"], "hidden")
+
+    def test_source_timer_can_be_left_alone(self):
+        self.key(0, action="obs.source.visibility.timer",
+                 settings={"scene": "Main", "source": "Camera",
+                           "minutes": 0, "seconds": 1, "then": "nothing"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
+        actions.get("obs.source.visibility.timer").run(
+            {"scene": "Main", "source": "Camera", "minutes": 0, "seconds": 1,
+             "then": "nothing"}, self.rt, inst["id"])
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], True)
+        time.sleep(2.2)
+        self.assertEqual(self.fake.items["Main"]["Camera"][1], True)
+        self.assertIsNone(self.rt.timers[inst["id"]].get("on_end"))
+
+    def test_filter_timer_can_revert(self):
+        self.key(1, action="obs.source.filter.timer",
+                 settings={"source": "Mic/Aux", "filter": "Noise Gate",
+                           "minutes": 0, "seconds": 1, "then": "revert"})
+        inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][1]
+        self.assertEqual(self.fake.filters["Mic/Aux"]["Noise Gate"], True)
+        actions.get("obs.source.filter.timer").run(
+            {"source": "Mic/Aux", "filter": "Noise Gate", "minutes": 0,
+             "seconds": 1, "then": "revert"}, self.rt, inst["id"])
+        self.assertEqual(self.fake.filters["Mic/Aux"]["Noise Gate"], False)
+        self.assertTrue(wait_for(
+            lambda: self.fake.filters["Mic/Aux"]["Noise Gate"] is True,
+            timeout=6), self.fake.filters["Mic/Aux"])
 
     def test_missing_inputs_are_refused(self):
         out = actions.get("obs.source.filter.toggle").run(
