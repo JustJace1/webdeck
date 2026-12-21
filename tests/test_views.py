@@ -47,6 +47,28 @@ class TestStills(Base):
         self.assertTrue(data.startswith(JPEG), data[:8])
         self.assertEqual(fake.screenshot_for, "Camera")
 
+    def test_snapshot_error_names_the_paths_it_tried(self):
+        client = ptz.Camera("127.0.0.1", 9, "http", timeout=0.4)
+        with self.assertRaises(ptz.PTZError) as caught:
+            client.snapshot()
+        message = str(caught.exception)
+        self.assertIn("/snapshot.jpg", message)
+        self.assertIn("127.0.0.1:9", message)
+
+    def test_snapshot_falls_back_and_remembers_the_path(self):
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+
+        class OnlySnapshot(FakeHTTPCamera):
+            pass
+
+        client = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        ptz._snapshot_path.clear()
+        ptz._snapshot_fail.clear()
+        self.assertTrue(client.snapshot().startswith(JPEG))
+        self.assertEqual(ptz._snapshot_path[("127.0.0.1", fake.port)],
+                         client.SNAPSHOT_PATHS[0])
+
     def test_obs_screenshot_needs_a_source(self):
         with self.assertRaises(obs.OBSError):
             obs.source_screenshot("127.0.0.1", 4455, "", "")

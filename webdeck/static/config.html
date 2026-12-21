@@ -927,7 +927,9 @@ $('#views-settings').onclick = async () => {
           <option value="">—</option>
           ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
         </select>
-      </div>`);
+        <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
+      </div>
+      <div class="cam-out" id="tile-out-${n}"></div>`);
   }
 
   const html = `
@@ -940,9 +942,7 @@ $('#views-settings').onclick = async () => {
     <p class="meta" style="margin-top:14px">Open the wall at <span class="mono">/views</span>
       — add <span class="mono">?chrome=0</span> to drop the header for an OBS dock.</p>`;
 
-  const save = document.createElement('button');
-  save.className = 'primary'; save.textContent = 'Save';
-  save.onclick = async () => {
+  const collect = () => {
     const out = [];
     for (let n = 0; n < MAX_TILES; n++) {
       const target = ($(`#tile-target-${n}`) || {}).value || '';
@@ -953,11 +953,47 @@ $('#views-settings').onclick = async () => {
         target,
       });
     }
-    await api('/api/settings', { views: { tiles: out } });
-    toast(`saved ${out.length} tile${out.length === 1 ? '' : 's'}`);
+    return out;
+  };
+  const saveTiles = async () => api('/api/settings', { views: { tiles: collect() } });
+
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Save';
+  save.onclick = async () => {
+    const tiles = collect();
+    await saveTiles();
+    toast(`saved ${tiles.length} tile${tiles.length === 1 ? '' : 's'}`);
     closeDrawer();
   };
   openDrawer('Cameras', html, [save]);
+
+  // Test pulls one frame through the same endpoint the wall uses, and shows
+  // whatever went wrong instead of just "no signal"
+  document.querySelectorAll('.tile-test').forEach((btn) => {
+    btn.onclick = async () => {
+      const n = Number(btn.dataset.tile);
+      const out = $(`#tile-out-${n}`);
+      out.className = 'cam-out meta';
+      out.textContent = 'saving…';
+      await saveTiles();
+      out.textContent = 'checking…';
+      try {
+        const res = await fetch(`/api/view/${n}.jpg?w=320&t=${Date.now()}`);
+        const type = res.headers.get('Content-Type') || '';
+        if (res.ok && type.startsWith('image/')) {
+          out.className = 'cam-out ok-text';
+          out.textContent = `frame received (${type}, ${res.headers.get('Content-Length') || '?'} bytes)`;
+        } else {
+          const body = await res.json().catch(() => ({}));
+          out.className = 'cam-out bad-text';
+          out.textContent = body.error || `HTTP ${res.status}`;
+        }
+      } catch (e) {
+        out.className = 'cam-out bad-text';
+        out.textContent = String(e.message || e);
+      }
+    };
+  });
 
   for (let n = 0; n < MAX_TILES; n++) {
     $(`#tile-kind-${n}`).onchange = (ev) => {

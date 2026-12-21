@@ -45,6 +45,8 @@ BRIGHT_DEFAULT = 7
 
 # last known brightness per endpoint, so "up" twice really means +2 over HTTP
 _bright_cache = {}
+_snapshot_path = {}      # (host, port) -> snapshot path that worked
+_snapshot_fail = {}      # (host, port) -> (when, message) of the last total failure
 _bright_at = {}
 BRIGHT_CACHE_SECONDS = 30.0
 # last auto-tracking state per endpoint, for the toggle key
@@ -334,24 +336,56 @@ class Camera:
         return timer
 
     # -- stills ----------------------------------------------------------
-    def snapshot(self, timeout=None, path="/snapshot.jpg"):
-        """One JPEG frame from the camera (PTZOptics serves /snapshot.jpg)."""
+    SNAPSHOT_PATHS = ("/snapshot.jpg",
+                      "/snapshot.cgi",
+                      "/cgi-bin/snapshot.cgi",
+                      "/cgi-bin/snapshot.cgi?snapshot",
+                      "/tmpfs/auto.jpg")
+
+    def snapshot(self, timeout=None, path=None):
+        """One JPEG frame from the camera's web server.
+
+        PTZOptics serves /snapshot.jpg; other cameras in the same family use a
+        cgi endpoint, so try the usual suspects and report what came back. The
+        path that works is remembered, and a total failure is remembered briefly,
+        so a dead camera doesn't cost five timeouts on every refresh.
+        """
         if not self.host:
             raise PTZError("no camera host configured")
         base = f"http://{self.host}:{self.security_port()}"
-        last_error = None
-        for candidate in (path, "/cgi-bin/snapshot.cgi?snapshot"):
+        key = (self.host, self.security_port())
+        cached_path = _snapshot_path.get(key)
+        if path:
+            tried = [path]
+        elif cached_path:
+            tried = [cached_path] + [p for p in self.SNAPSHOT_PATHS if p != cached_path]
+        else:
+            tried = list(self.SNAPSHOT_PATHS)
+        recent = _snapshot_fail.get(key)
+        if recent and time.time() - recent[0] < 10:
+            raise PTZError(recent[1])
+        problems = []
+        for candidate in tried:
+            url = base + candidate
             try:
-                with urllib.request.urlopen(base + candidate,
-                                            timeout=timeout or self.timeout) as resp:
+                with urllib.request.urlopen(
+                        url, timeout=min(timeout or self.timeout, 2.5)) as resp:
                     data = resp.read()
                     ctype = resp.headers.get("Content-Type", "")
                     if data[:2] == b"\xff\xd8" or "image" in ctype:
+                        _snapshot_path[key] = candidate
+                        _snapshot_fail.pop(key, None)
                         return data
-                    last_error = PTZError(f"camera sent {ctype or 'no content-type'}")
+                    problems.append(f"{candidate} → {resp.status} {ctype or 'no type'}")
+            except urllib.error.HTTPError as exc:
+                hint = " (wants a login?)" if exc.code in (401, 403) else ""
+                problems.append(f"{candidate} → HTTP {exc.code}{hint}")
             except (urllib.error.URLError, OSError) as exc:
-                last_error = PTZError(f"snapshot failed: {exc}")
-        raise last_error or PTZError("snapshot failed")
+                problems.append(f"{candidate} → {exc}")
+        message = (f"no JPEG from {self.host}:{self.security_port()} — "
+                   + "; ".join(problems))
+        _snapshot_fail[key] = (time.time(), message)
+        raise PTZError(message)
 
     # -- probing ---------------------------------------------------------
     def probe(self):

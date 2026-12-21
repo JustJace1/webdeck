@@ -36,6 +36,11 @@
     padding: 0 14px;
   }
   .empty { padding: 40px; text-align: center; color: var(--ink-mute); }
+  .tile .why {
+    display: block; margin-top: 6px; max-width: 34ch;
+    font: 400 10.5px/1.35 var(--mono); color: #d97b72;
+    word-break: break-word;
+  }
   body.kiosk .topbar { display: none; }
   body.kiosk .wall { padding: 6px; gap: 6px; }
   @media (max-width: 620px) { .wall { grid-template-columns: 1fr 1fr; } }
@@ -103,6 +108,13 @@ function tileEl(tile, index) {
           msg.className = 'msg';
           msg.textContent = 'no signal';
           el.appendChild(msg);
+          // ask the server why, and put the real reason on the tile
+          fetch(url).then(r => r.json()).then((j) => {
+            const why = String(j.error || 'unknown');
+            const short = why.length > 110 ? why.slice(0, 107) + '…' : why;
+            msg.innerHTML = `no signal<br><span class="why">${esc(short)}</span>`;
+            el.title = why;              // full detail on hover
+          }).catch(() => {});
         }
       }
     };
