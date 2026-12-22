@@ -93,6 +93,12 @@ function connect() {
     const msg = JSON.parse(ev.data);
     if (msg.t === 'state') { state = msg; render(); }
     else if (msg.t === 'toast') toast(msg.text);
+    else if (msg.t === 'page') {
+      // a page key was pressed on this client — follow it
+      page = Number(msg.index) || 0;
+      stack = [];
+      render();
+    }
     else if (msg.t === 'navigate') {
       if (msg.action === 'open') enterFolder(msg.id);
       else if (msg.action === 'back') leaveFolder();

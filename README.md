@@ -156,6 +156,12 @@ second, with a red dot when a feed stops answering.
 
 MEDIA: docs/shot-cameras-wall.png
 
+**Paging.** A deck's pages live in the *browser*, so a **Switch page** key carries
+its destination back to whichever client pressed it — the phone that taps it moves,
+the OBS dock doesn't. Set the page field to a number (`1` = second page) or to
+`next` / `prev` to cycle; `next` is the default, so one key can walk a service's
+pages without renaming anything when you add a page.
+
 **Arranging the wall.** Settings ▸ Cameras ▸ Layout picks how the tiles sit:
 *fit as many columns as will fit* (the default), **balanced grid** (2×2 for four
 cameras, 3×2 for five or six, one big tile for one), or a fixed 1/2/3 columns.

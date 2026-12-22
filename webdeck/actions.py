@@ -1093,19 +1093,28 @@ register(Builtin(
 
 # -- page switch -------------------------------------------------------------
 def _run_page(cfg, runtime, key):
-    target = cfg.get("page")
-    pages = runtime.page_names()
+    """Switch the deck's page. The page lives in the browser, so the number (or
+    'next'/'prev') travels back to the client that pressed the key."""
+    raw = cfg.get("page")
+    target = raw.strip().lower() if isinstance(raw, str) else raw
+    if target in ("next", "prev", "", None):
+        step = "prev" if target == "prev" else "next"
+        return {"flash": "ok", "log": f"page → {step}", "page": step}
     if isinstance(target, str) and target.isdigit():
         target = int(target)
-    if isinstance(target, int) and 0 <= target < len(pages):
-        runtime.set_page(target)
-        return {"flash": "ok", "log": f"page → {pages[target]}"}
-    return {"flash": "alert", "log": f"no page {target}"}
+    if isinstance(target, int):
+        deck = runtime.deck_of(key) or runtime.deck()
+        pages = [p.get("name") or f"Page {i}"
+                 for i, p in enumerate((deck or {}).get("pages") or [])]
+        if 0 <= target < len(pages):
+            return {"flash": "ok", "log": f"page → {pages[target]}", "page": target}
+        return {"flash": "alert", "log": f"no page {target} (1-{len(pages)})"}
+    return {"flash": "alert", "log": f"bad page {raw!r}"}
 
 
 register(Builtin(
     "page", "Switch page", "📄",
-    [Field("page", "Page number", type="number", default=0)],
+    [Field("page", "Page: a number, or next / prev", type="text", default="next")],
     _run_page))
 
 

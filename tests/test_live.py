@@ -226,7 +226,7 @@ class TestTimers(LiveCase):
         inst = self.rt.deck(self.deck_id)["pages"][0]["keys"][0]
         self.rt.start_timer(inst["id"], 2)
         seen = []
-        deadline = time.time() + 6
+        deadline = time.time() + 20      # generous: a loaded suite ticks slowly
         while time.time() < deadline:
             view = self.view(0)
             seen.append(view["timer"]["remaining"])

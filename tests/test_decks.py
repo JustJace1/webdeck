@@ -33,6 +33,45 @@ class DeckCase(unittest.TestCase):
         cls.app.stop()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
+    # -- page switches ----------------------------------------------------
+    def _deck(self):
+        _status, body = self.call("/api/decks")
+        decks = body if isinstance(body, list) else (body.get("decks") or [])
+        return decks
+
+    def add_page(self, deck_id, name):
+        self.call(f"/api/deck/{deck_id}/page", {"name": name})
+
+    def set_key(self, deck_id, page, index, spec):
+        self.call("/api/key", {"deck": deck_id, "page": page, "index": index,
+                               "spec": spec})
+        return self.app.runtime.deck_config(deck_id)["pages"][page]["keys"][index]["id"]
+
+    def test_a_page_key_returns_the_destination(self):
+        """The page lives in the browser, so the action hands the number back."""
+        deck_id = self._deck()[0]["id"]
+        self.add_page(deck_id, "Second")
+        instance = self.set_key(deck_id, 1, 0,
+                                {"action": "page", "settings": {"page": 0},
+                                 "title": "Home"})
+        self.assertEqual(self.app.runtime.press(instance, deck_id=deck_id),
+                         {"page": 0})
+
+    def test_next_page_is_passed_through(self):
+        deck_id = self._deck()[0]["id"]
+        instance = self.set_key(deck_id, 0, 0,
+                                {"action": "page", "settings": {"page": "next"},
+                                 "title": "Next"})
+        self.assertEqual(self.app.runtime.press(instance, deck_id=deck_id),
+                         {"page": "next"})
+
+    def test_page_names_and_deck_lookup(self):
+        deck_id = self._deck()[0]["id"]
+        self.assertIn("Home", self.app.runtime.page_names(deck_id))
+        instance = self.set_key(deck_id, 0, 1,
+                                {"action": "label", "title": "x"})
+        self.assertEqual(self.app.runtime.deck_of(instance)["id"], deck_id)
+
     # -- http helpers -----------------------------------------------------
     def call(self, path, body=None, method=None):
         data = None if body is None else json.dumps(body).encode()

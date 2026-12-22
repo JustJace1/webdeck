@@ -243,7 +243,19 @@ class App:
             if t == "press":
                 hint = self.runtime.press(msg.get("id"), bool(msg.get("down", True)),
                                           conn.meta.get("deck"))
-                if hint:
+                if hint and hint.get("page") is not None:
+                    # a page key moves only the client that pressed it
+                    target = hint["page"]
+                    total = len(self.runtime.page_names(conn.meta.get("deck"))) or 1
+                    if target in ("next", "prev"):
+                        step = 1 if target == "next" else -1
+                        conn.meta["page"] = (int(conn.meta.get("page") or 0)
+                                             + step) % total
+                    else:
+                        conn.meta["page"] = int(target) % total
+                    conn.send_json({"t": "page", "index": conn.meta["page"]})
+                    conn.send_json(self._state_for(conn))
+                elif hint:
                     conn.send_json({"t": "navigate", **hint})
             elif t == "page":
                 conn.meta["page"] = int(msg.get("index") or 0)

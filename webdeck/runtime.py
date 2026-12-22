@@ -650,6 +650,19 @@ class Runtime:
                     return d
         return decks[0] if decks else None
 
+    def page_names(self, deck_id=None):
+        deck = self.deck(deck_id)
+        if not deck:
+            return []
+        return [p.get("name") or f"Page {i}" for i, p in enumerate(deck["pages"])]
+
+    def deck_of(self, instance_id):
+        """Which deck a key lives on — a key can be on any deck."""
+        for deck in self.decks():
+            if self.find(instance_id, deck):
+                return deck
+        return None
+
     def deck_by_path(self, path):
         path = (path or "").strip("/").lower()
         for d in self.decks():
@@ -1202,7 +1215,16 @@ class Runtime:
             return None
         if bi.id == "back":
             return {"action": "back"}
-        self._run_builtin(inst, bi)
+        result = self._run_builtin(inst, bi)
+        # a page key carries the destination back to the client that pressed it
+        if result and result.get("page") is not None:
+            value = result["page"]
+            if isinstance(value, str) and value in ("next", "prev"):
+                return {"page": value}
+            try:
+                return {"page": int(value)}
+            except (TypeError, ValueError):
+                return None
         return None
 
     def _run_builtin(self, inst, bi, runtime=None, release=False):
