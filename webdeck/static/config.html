@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>webdeck · configurator</title>
 <link rel="stylesheet" href="/static/webdeck.css">
+<link rel="stylesheet" href="/static/mdi/materialdesignicons.min.css">
 <style>
   body { display: flex; flex-direction: column; }
   main {
@@ -176,8 +177,8 @@ function pluginActionMeta(uuid) {
 }
 function actionMeta(spec) {
   if (!spec) return { name: '' };
-  if (spec.kind === 'folder') return { name: spec.name || 'Folder', icon: '📁' };
-  if (spec.kind === 'multi') return { name: spec.name || 'Multi action', icon: '⛓' };
+  if (spec.kind === 'folder') return { name: spec.name || 'Folder', icon: spec.icon || 'mdi-folder-outline' };
+  if (spec.kind === 'multi') return { name: spec.name || 'Multi action', icon: spec.icon || 'mdi-vector-combine' };
   if (spec.kind === 'plugin') {
     const m = pluginActionMeta(spec.action);
     return m ? { name: m.name, icon: m.icon, plugin: m.plugin } : { name: spec.action };
@@ -359,7 +360,7 @@ function tile(k, i) {
   const label = k.title || (k.kind === 'folder' || k.kind === 'multi' ? k.name : '') || meta.name || '';
   const inner = [];
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
-  else inner.push(`<div class="icon">${esc(k.icon || meta.icon || '•')}</div>`);
+  else inner.push(`<div class="icon">${iconHtml(k.icon || meta.icon, '•')}</div>`);
   inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
   const camNo = k.cam || ((k.kind === 'builtin' && (k.action || '').startsWith('ptz.'))
     ? Math.max(1, Math.min(5, Number((k.settings || {}).camera) || 1)) : null);
@@ -375,6 +376,118 @@ function tile(k, i) {
     if (!suppressClick) openEditor(i, k);
   };
   return el;
+}
+
+/* ---------- icons -------------------------------------------------------
+   A key's icon is either a Material Design Icon by name ("mdi:play", "play"),
+   an emoji someone pasted, or a plugin's image URL. The font ships with the
+   server, so this works with no internet and no external CDN.            */
+const MDI_RE = /^(?:mdi[:\-\s])?([a-z0-9]+(?:-[a-z0-9]+)*)$/i;
+function mdiName(value) {
+  const m = MDI_RE.exec(String(value || '').trim());
+  return m ? m[1].toLowerCase() : '';
+}
+function iconHtml(value, fallback) {
+  const raw = String(value || '').trim();
+  if (!raw) return esc(fallback || '');
+  if (/^<img/i.test(raw)) return raw;            // a plugin's own image
+  const name = mdiName(raw);
+  if (name) return `<i class="mdi mdi-${name}"></i>`;
+  return esc(raw);                               // an emoji, shown as-is
+}
+
+/* the icon editor that every key drawer shares */
+function iconEditorHtml(inst, inherited) {
+  const own = String((inst && inst.icon) || '');
+  return `
+  <div class="sec">Icon</div>
+  <div class="iconrow">
+    <span class="iconprev" id="icon-prev" title="the icon on this key">${iconHtml(own || inherited, '·')}</span>
+    <input class="grow" id="icon-input" placeholder="mdi-play — or an emoji"
+           value="${esc(own)}" autocomplete="off">
+    <button class="ghost small" id="icon-pick" type="button">Choose…</button>
+    <button class="ghost small" id="icon-clear" type="button" title="back to the action's own icon">Reset</button>
+  </div>
+  <p class="meta" id="icon-note">Any Material Design Icon by name (7,448 of them), or an emoji.</p>`;
+}
+
+function wireIconEditor(index) {
+  const input = $('#icon-input');
+  if (!input) return;
+  const note = $('#icon-note');
+  const prev = $('#icon-prev');
+  const save = async (value) => {
+    try {
+      await api('/api/key/icon', { deck: deckId, page, path, index, icon: value });
+      await loadDeck();
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  const look = () => {
+    const raw = input.value.trim();
+    prev.innerHTML = iconHtml(raw, '·');
+    const name = mdiName(raw);
+    if (!raw) { note.textContent = "Reset to the action's own icon."; note.className = 'meta'; }
+    else if (name) {
+      note.textContent = `mdi-${name}`;
+      note.className = 'meta';
+    } else {
+      note.textContent = 'Not an icon name — this will be drawn as text.';
+      note.className = 'meta warn';
+    }
+  };
+  input.oninput = look;
+  input.onchange = () => save(input.value.trim());
+  $('#icon-clear').onclick = () => { input.value = ''; look(); save(''); };
+  $('#icon-pick').onclick = () => openIconPicker(name => {
+    input.value = 'mdi-' + name; look(); save('mdi-' + name);
+  });
+  look();
+}
+
+/* ---------- icon picker ------------------------------------------------- */
+let iconNames = null;
+async function openIconPicker(onPick) {
+  if (!iconNames) {
+    try { iconNames = (await api('/api/icons')).names || []; }
+    catch (e) { toast('could not load icons: ' + e.message); return; }
+  }
+  const box = document.createElement('div');
+  box.className = 'iconpicker';
+  box.innerHTML = `
+    <div class="icp-inner">
+      <div class="icp-head">
+        <input class="grow" id="icp-q" placeholder="search ${iconNames.length} icons…" autocomplete="off">
+        <button class="ghost small" id="icp-x" type="button">Close</button>
+      </div>
+      <div class="icp-grid" id="icp-grid"></div>
+      <div class="meta" id="icp-count"></div>
+    </div>`;
+  document.body.appendChild(box);
+  const grid = $('#icp-grid', box);
+  const count = $('#icp-count', box);
+  const onKey = (ev) => { if (ev.key === 'Escape') closer(); };
+  const closer = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+  document.addEventListener('keydown', onKey);
+  $('#icp-x', box).onclick = closer;
+  box.onclick = (ev) => { if (ev.target === box) closer(); };
+
+  const draw = (q) => {
+    const want = q.trim().toLowerCase();
+    const hits = (want ? iconNames.filter(n => n.includes(want)) : iconNames).slice(0, 400);
+    grid.innerHTML = hits.map(n =>
+      `<button class="icp-cell" type="button" data-icon="${esc(n)}" title="mdi-${esc(n)}">
+         <i class="mdi mdi-${esc(n)}"></i><span>${esc(n)}</span></button>`).join('')
+      || '<p class="meta">nothing matches that</p>';
+    count.textContent = want
+      ? `${hits.length} shown · ${iconNames.filter(n => n.includes(want)).length} matches`
+      : `${hits.length} shown · type to narrow`;
+    grid.querySelectorAll('.icp-cell').forEach(btn => {
+      btn.onclick = () => { onPick(btn.dataset.icon); closer(); };
+    });
+  };
+  $('#icp-q', box).oninput = (ev) => draw(ev.target.value);
+  draw('');
+  $('#icp-q', box).focus();
 }
 
 /* ---------- drawer ---------- */
@@ -416,14 +529,14 @@ function buildPickerEntries(mode, clip) {
   if (mode.kind !== 'step') {
     if (clip && clip.has) {
       entries.push({ special: '__paste', name: `Paste “${clip.label}”`,
-                     icon: '📋', sub: 'the key you copied', group: 'Deck',
+                     icon: 'mdi-content-paste', sub: 'the key you copied', group: 'Deck',
                      groupTitle: 'Keys' });
     }
     [
-      ['__button', 'Button', '⬜', 'A bare key — title only, runs nothing'],
-      ['__folder', 'Folder', '📁', 'A key that opens a sub-deck'],
-      ['__multi', 'Multi action', '⛓', 'Run several actions in a row'],
-      ['__back', 'Back', '↩', 'Leave the current folder'],
+      ['__button', 'Button', 'mdi-checkbox-blank-outline', 'A bare key — title only, runs nothing'],
+      ['__folder', 'Folder', 'mdi-folder-outline', 'A key that opens a sub-deck'],
+      ['__multi', 'Multi action', 'mdi-vector-combine', 'Run several actions in a row'],
+      ['__back', 'Back', 'mdi-arrow-u-left-top', 'Leave the current folder'],
     ].forEach(([id, name, icon, desc]) => entries.push({
       special: id, name, icon, sub: desc, group: 'Deck',
       groupTitle: 'Keys',
@@ -513,7 +626,7 @@ function renderPicker() {
         : `data-kind="${e.kind}" data-action="${esc(e.action)}"` +
           (e.plugin ? ` data-plugin="${esc(e.plugin)}"` : '');
       parts.push(`<div class="picker-item${idx === pickerFocus ? ' focus' : ''}" data-idx="${idx}" ${attrs}>
-        <div class="pi-icon">${e.icon}</div>
+        <div class="pi-icon">${iconHtml(e.icon, '•')}</div>
         <div><div class="pi-name">${esc(e.name)}</div>
         <div class="pi-sub">${esc(e.sub || '')}</div></div></div>`);
     });
@@ -657,8 +770,8 @@ async function editorBuiltin(index, inst, remove, meta) {
       catch (e) { dyn[f.name] = { options: [], error: String(e.message || e) }; }
     }
   }
-  const html = fields.map(f => fieldHtml(f, settings[f.name], dyn[f.name])).join('')
-    || '<p class="meta">This action has no settings.</p>';
+  const html = (fields.map(f => fieldHtml(f, settings[f.name], dyn[f.name])).join('')
+    || '<p class="meta">This action has no settings.</p>') + iconEditorHtml(inst, meta.icon);
 
   const save = document.createElement('button');
   save.className = 'primary'; save.textContent = 'Save';
@@ -679,6 +792,7 @@ async function editorBuiltin(index, inst, remove, meta) {
     } catch (e) { toast('error: ' + e.message); }
   };
   openDrawer(meta.name || 'Action', html, [remove, save]);
+  wireIconEditor(index);
 }
 
 async function editorPlugin(index, inst, remove, meta) {
@@ -710,8 +824,10 @@ function editorFolder(index, inst, remove) {
      this sub-deck; add a <b>Back</b> key inside so you can get out (the deck also shows
      a back bar automatically).</p>
      <label class="field"><span>Name</span>
-       <input type="text" value="${esc(inst.name || '')}" disabled></label>`,
+       <input type="text" value="${esc(inst.name || '')}" disabled></label>
+     ${iconEditorHtml(inst)}`,
     [remove, rename, edit]);
+  wireIconEditor(index);
 }
 
 function editorMulti(index, inst, remove) {
@@ -724,7 +840,8 @@ function editorMulti(index, inst, remove) {
       <input type="text" id="multi-name" value="${esc(inst.name || '')}"></label>
     <div class="sec">Steps</div>
     <div class="steps" id="steps"></div>
-    <div style="margin-top:10px"><button class="ghost" id="add-step">+ Add step</button></div>`;
+    <div style="margin-top:10px"><button class="ghost" id="add-step">+ Add step</button></div>
+    ${iconEditorHtml(inst)}`;
 
   const save = document.createElement('button');
   save.className = 'primary'; save.textContent = 'Save';
@@ -739,12 +856,13 @@ function editorMulti(index, inst, remove) {
   openDrawer('Multi action', html, [remove, save]);
   $('#add-step').onclick = () => openPicker(index, { kind: 'step' });
   renderSteps();
+  wireIconEditor(index);
 }
 
 function stepName(step) {
   const a = (step && step.action) || {};
   const meta = actionMeta(a);
-  return meta.icon ? `${meta.icon} ${meta.name}` : (meta.name || '?');
+  return meta.name || '?';
 }
 
 function renderSteps() {

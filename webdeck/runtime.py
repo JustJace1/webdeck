@@ -29,7 +29,7 @@ import threading
 import time
 import uuid
 
-from . import actions, plugins
+from . import actions, icons, plugins
 
 DEFAULT_GRID = {"cols": 5, "rows": 3}
 RESERVED_PATHS = {"", "api", "config", "pi", "static", "plugin-asset", "docs",
@@ -866,6 +866,9 @@ class Runtime:
             if not inst["settings"]:
                 inst["settings"] = bi.defaults()
             inst["title"] = self._builtin_title(bi, inst["settings"])
+            if spec.get("icon"):
+                # a per-key icon wins over the action's own
+                inst["icon"] = str(spec["icon"]).strip()[:60]
         elif kind == "plugin":
             act = self.manager.action(inst["action"])
             if not act:
@@ -874,13 +877,13 @@ class Runtime:
         elif kind == "folder":
             inst["name"] = spec.get("name") or "Folder"
             inst["keys"] = list(spec.get("keys") or [])
-            inst["icon"] = spec.get("icon") or "📁"
+            inst["icon"] = spec.get("icon") or "mdi-folder-outline"
             inst["title"] = inst["name"]
         elif kind == "multi":
             inst["steps"] = list(spec.get("steps") or [])
             inst["name"] = spec.get("name") or "Multi action"
             inst["title"] = inst["name"]
-            inst["icon"] = spec.get("icon") or "⛓"
+            inst["icon"] = spec.get("icon") or "mdi-vector-combine"
         else:
             raise ValueError(f"unknown key kind {kind}")
         return inst
@@ -1024,6 +1027,23 @@ class Runtime:
         self.notify()
         return inst
 
+    def set_key_icon(self, deck_id, page_index, path, index, icon):
+        """A key's icon: an MDI name ("mdi-play", "play"), an emoji, or "" to go
+        back to whatever the action draws by default."""
+        with self.lock:
+            _deck, keys = self._keys_at(deck_id, page_index, path)
+            inst = keys[int(index)] if 0 <= int(index) < len(keys) else None
+            if not inst:
+                return None
+            text = str(icon or "").strip()[:60]
+            if text:
+                inst["icon"] = text
+            else:
+                inst.pop("icon", None)
+            self.save()
+        self.notify()
+        return inst
+
     def update_multi_steps(self, deck_id, page_index, path, index, steps):
         with self.lock:
             _deck, keys = self._keys_at(deck_id, page_index, path)
@@ -1047,6 +1067,8 @@ class Runtime:
             "obs.stream.start": "LIVE", "obs.stream.stop": "live",
             "obs.replay.save": "replay", "obs.virtualcam.toggle": "cam",
             "obs.source.mute.toggle": "mute", "obs.source.visibility.toggle": "source",
+            "ptz.home": "home", "ptz.focus.snap": "snap", "ptz.tracking": "track",
+            "ptz.exposure": "exposure",
         }
         if bi.id in short:
             return short[bi.id]
@@ -1447,6 +1469,10 @@ class Runtime:
         if inst.get("kind") == "plugin":
             act = self.manager.action(inst.get("action"))
         name = inst.get("name") or (act.name if act else (bi.name if bi else ""))
+        # the icon is a name from the bundled MDI font, an emoji, or nothing;
+        # the renderer needs to know which, so it doesn't print "mdi-play" on a key
+        raw_icon = str(inst.get("icon") or (bi.icon if bi else "") or "")
+        within = icons.normalize(raw_icon)
         view = {
             "id": inst.get("id"),
             "key": key_index,
@@ -1454,8 +1480,8 @@ class Runtime:
             "action": inst.get("action"),
             "plugin": inst.get("plugin"),
             "name": name,
-            "icon": inst.get("icon") if inst.get("kind") in ("folder", "multi")
-            else (bi.icon if bi else None),
+            "icon": raw_icon,
+            "mdi": within,
             "title": inst.get("title") or "",
             "image": inst.get("image"),
             "state": inst.get("state", 0),
@@ -1478,10 +1504,10 @@ class Runtime:
         if inst.get("kind") == "folder":
             view["keys"] = [self.key_view(k, i) if k else None
                             for i, k in enumerate(inst.get("keys") or [])]
-            view["icon"] = inst.get("icon") or "📁"
+            view["icon"] = inst.get("icon") or "mdi-folder-outline"
         if inst.get("kind") == "multi":
             view["steps"] = copy.deepcopy(inst.get("steps") or [])
-            view["icon"] = inst.get("icon") or "⛓"
+            view["icon"] = inst.get("icon") or "mdi-vector-combine"
         return view
 
     def page_snapshot(self, deck_id=None, page_index=0):

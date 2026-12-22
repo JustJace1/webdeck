@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>webdeck</title>
 <link rel="stylesheet" href="/static/webdeck.css">
+<link rel="stylesheet" href="/static/mdi/materialdesignicons.min.css">
 <style>
   body { display: flex; flex-direction: column; }
   /* keys are sized by JS to fit whatever pane we're in */
@@ -191,7 +192,8 @@ function keyEl(k, i) {
   const inner = [];
   const label = k.title || (k.image ? '' : (k.name || ''));
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
-  else if (k.icon) inner.push(`<div class="icon">${k.icon}</div>`);
+  else if (k.mdi) inner.push(`<div class="icon"><i class="mdi mdi-${esc(k.mdi)}"></i></div>`);
+  else if (k.icon) inner.push(`<div class="icon">${esc(k.icon)}</div>`);
   if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
   if (k.subtitle) {
     inner.push(`<div class="sub ${k.muted ? 'bad' : 'good'}">${esc(k.subtitle)}</div>`);

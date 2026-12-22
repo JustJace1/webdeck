@@ -206,6 +206,8 @@ input[type=checkbox] { accent-color: var(--accent); width: 14px; height: 14px; }
 .key.empty:hover { border-color: var(--accent); color: var(--accent); }
 .key .plus { font-size: 20px; font-weight: 300; line-height: 1; }
 .key .icon { font-size: calc(var(--key) * .3); line-height: 1; }
+.key .icon .mdi { font-size: inherit; line-height: 1; }
+.key .icon .mdi::before { vertical-align: 0; }
 .key .title {
   margin-top: 5px; max-width: 100%;
   font-size: clamp(9px, calc(var(--key) * .105), 12px); color: #e6e6ea;
@@ -457,4 +459,43 @@ body.kiosk.in-folder .deck-stage { padding-top: 26px; }
   .hero { padding: 36px 0 28px; }
   .drawer { width: 100vw; }
   .step-row { grid-template-columns: 28px 1fr; gap: 10px; padding: 15px 14px; }
+}
+
+/* ---- icons: MDI glyphs on keys, and the icon picker ------------------- */
+.iconrow { display: flex; align-items: center; gap: 8px; }
+.iconrow .iconprev {
+  flex: 0 0 auto; width: 34px; height: 34px; display: grid; place-items: center;
+  font-size: 22px; color: #e7eaf0; background: #14161c;
+  border: 1px solid #262a35; border-radius: 8px;
+}
+.iconrow input { flex: 1 1 auto; }
+.meta.warn { color: #f0b34a; }
+
+.iconpicker {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: rgba(6, 7, 10, .72); backdrop-filter: blur(2px);
+}
+.icp-inner {
+  width: min(760px, 92vw); max-height: 76vh; display: flex; flex-direction: column;
+  gap: 10px; padding: 14px; background: #11131a;
+  border: 1px solid #262a35; border-radius: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+}
+.icp-head { display: flex; gap: 8px; align-items: center; }
+.icp-head input { flex: 1 1 auto; }
+.icp-grid {
+  overflow: auto; display: grid; gap: 6px; padding: 2px;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+}
+.icp-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 4px; background: #171a22; color: #cfd4de;
+  border: 1px solid #232734; border-radius: 10px; cursor: pointer;
+  font: inherit; overflow: hidden;
+}
+.icp-cell:hover { border-color: #3a4a6a; }
+.icp-cell .mdi { font-size: 26px; line-height: 1; color: #e7eaf0; }
+.icp-cell span {
+  font-size: 9.5px; letter-spacing: .02em; color: #8d94a3;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

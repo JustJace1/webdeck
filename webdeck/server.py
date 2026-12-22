@@ -26,11 +26,16 @@ import urllib.request
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import actions, importer, observe, plugins, ws
+from . import actions, icons, importer, observe, plugins, ws
 from .runtime import Runtime
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 STATIC_FILES = {"webdeck.css", "deck.html", "config.html", "decks.html"}
+MDI_FILES = {"materialdesignicons.min.css", "fonts/materialdesignicons-webfont.woff2",
+             "LICENSE.txt"}
+
+# woff2 is served from the icon folder; some Pythons don't know the type
+mimetypes.add_type("font/woff2", ".woff2")
 
 PI_SHIM = """
 <script>
@@ -512,6 +517,12 @@ class App:
                     return self._json([p.to_json() for p in app.manager.plugins])
                 if path == "/api/settings":
                     return self._json(app.runtime.masked_settings())
+                if path.startswith("/api/icons"):
+                    want = query.get("q", [""])[0].strip().lower()
+                    found = sorted(icons.names())
+                    if want:
+                        found = [n for n in found if want in n][:300]
+                    return self._json({"count": len(found), "names": found})
                 if path.startswith("/api/options"):
                     source = query.get("source", [""])[0]
                     target = query.get("input", [""])[0]
@@ -526,6 +537,12 @@ class App:
                     return self._file(os.path.join(STATIC_DIR, "config.html"), "text/html")
                 if path == "/views" or path.startswith("/views/"):
                     return self._file(os.path.join(STATIC_DIR, "views.html"), "text/html")
+                if path.startswith("/static/mdi/"):
+                    # the icon font is two files, not one per key
+                    rel = path[len("/static/mdi/"):]
+                    if rel in MDI_FILES:
+                        return self._file(os.path.join(STATIC_DIR, "mdi", rel))
+                    return self._json({"error": "not found"}, 404)
                 if path.startswith("/static/"):
                     name = path.split("/")[-1]
                     if name in STATIC_FILES:
@@ -587,6 +604,11 @@ class App:
                         inst = rt.rename_key(body.get("deck"), body.get("page", 0),
                                              body.get("path") or [], body.get("index"),
                                              body.get("name"))
+                        return self._json(inst or {})
+                    if path == "/api/key/icon":
+                        inst = rt.set_key_icon(body.get("deck"), body.get("page", 0),
+                                               body.get("path") or [], body.get("index"),
+                                               body.get("icon"))
                         return self._json(inst or {})
                     if path == "/api/key/steps":
                         inst = rt.update_multi_steps(body.get("deck"), body.get("page", 0),

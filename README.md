@@ -70,6 +70,24 @@ python3 -m webdeck decks
 # Streaming Demo  /streaming-demo 5x3  2 page(s)  11 keys   (id 89e63d8d)
 ```
 
+## Icons
+
+Keys draw a glyph from the **Material Design Icons** font that ships with the
+server (`webdeck/static/mdi`, ~730 kB, Pictogrammers licence in `LICENSE.txt`), so
+there's no CDN and no internet needed at the booth.
+
+Any key can carry an icon: press it in Configure and use **Icon** — type a name
+(`mdi-play`, `mdi:play`, or just `play`) or press **Choose…** to search all 7,448.
+Emojis still work if you paste one; a name that doesn't exist is drawn as text
+rather than an invisible box. **Reset** goes back to the action's own icon.
+
+```jsonc
+{"kind": "builtin", "action": "obs.scene.set",
+ "settings": {"scene": "Slides"}, "icon": "mdi:presentation"}
+```
+
+The list is also available as JSON for scripting: `GET /api/icons?q=camera`.
+
 ## Keys: the whole Stream Deck vocabulary
 
 | Type | What it does |

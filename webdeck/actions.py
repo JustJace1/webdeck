@@ -134,7 +134,7 @@ def _run_label(cfg, runtime, key):
 
 
 register(Builtin(
-    "label", "Label", "🏷",
+    "label", "Label", "mdi-tag-outline",
     [Field("title", "Text", placeholder="Shown on the key")],
     _run_label, description="Static text on the key."))
 
@@ -146,7 +146,7 @@ def _run_button(cfg, runtime, key):
 
 
 register(Builtin(
-    "button", "Button (no action)", "⬜",
+    "button", "Button (no action)", "mdi-checkbox-blank-outline",
     [Field("title", "Title", placeholder="Optional text")],
     _run_button,
     description="A bare key you can drop, title and press. Runs nothing."))
@@ -158,7 +158,7 @@ def _run_back(cfg, runtime, key):
 
 
 register(Builtin(
-    "back", "Back", "↩",
+    "back", "Back", "mdi-arrow-u-left-top",
     [],
     _run_back,
     description="Leaves the current folder and returns to the deck."))
@@ -182,7 +182,7 @@ def _run_shell(cfg, runtime, key):
 
 
 register(Builtin(
-    "shell", "Run command", "⌘",
+    "shell", "Run command", "mdi-console",
     [Field("command", "Shell command", placeholder="e.g. echo hi"),
      Field("background", "Run in background", type="bool", default=False)],
     _run_shell,
@@ -204,7 +204,7 @@ def _run_app(cfg, runtime, key):
 
 
 register(Builtin(
-    "app", "Open app", "🚀",
+    "app", "Open app", "mdi-rocket-launch-outline",
     [Field("app", "Application", placeholder="Safari / Obsidian …",
            hint="macOS: the app name as in /Applications")],
     _run_app))
@@ -224,7 +224,7 @@ def _run_url(cfg, runtime, key):
 
 
 register(Builtin(
-    "url", "Open URL", "🔗",
+    "url", "Open URL", "mdi-link-variant",
     [Field("url", "URL", placeholder="https://…")],
     _run_url))
 
@@ -250,7 +250,7 @@ def _run_media(cfg, runtime, key):
 
 
 register(Builtin(
-    "media", "Media control", "⏯",
+    "media", "Media control", "mdi-play-pause",
     [Field("action", "Command", type="select", default="playpause",
            options=["playpause", "next", "previous", "fastforward", "rewind"])],
     _run_media))
@@ -284,7 +284,7 @@ def _run_volume(cfg, runtime, key):
 
 
 register(Builtin(
-    "volume", "Volume", "🔊",
+    "volume", "Volume", "mdi-volume-high",
     [Field("action", "Command", type="select", default="up",
            options=["up", "down", "mute", "unmute", "toggle-mute"]),
      Field("step", "Step (%)", type="number", default=10)],
@@ -312,7 +312,7 @@ def _run_keystroke(cfg, runtime, key):
 
 
 register(Builtin(
-    "keystroke", "Keystroke", "⌨",
+    "keystroke", "Keystroke", "mdi-keyboard-outline",
     [Field("keys", "Keys", placeholder="t"),
      Field("modifiers", "Modifiers", type="multi", default=[],
            options=["cmd", "shift", "alt", "ctrl"])],
@@ -748,27 +748,27 @@ SCENE_THEN_TARGET = Field("then_scene", "…switch to", type="select",
                           hint="used by 'another'")
 
 OBS_ACTIONS = [
-    ("obs.record.toggle", "OBS: Record toggle", "⏺", _run_record_toggle, []),
-    ("obs.record.start", "OBS: Start recording", "🔴", _run_record_start, []),
-    ("obs.record.stop", "OBS: Stop recording", "⏹", _run_record_stop, []),
-    ("obs.stream.toggle", "OBS: Stream toggle", "📡", _run_stream_toggle, []),
-    ("obs.stream.start", "OBS: Start stream", "▶", _run_stream_start, []),
-    ("obs.stream.stop", "OBS: Stop stream", "⏸", _run_stream_stop, []),
-    ("obs.replay.save", "OBS: Save replay", "💾", _run_replay, []),
-    ("obs.virtualcam.toggle", "OBS: Virtual camera", "📷", _run_virtualcam, []),
-    ("obs.scene.set", "OBS: Scene", "🎬", _run_scene, [OBS_SCENE_FIELD]),
-    ("obs.scene.timer", "OBS: Scene + timer", "⏱", _run_scene_timer,
+    ("obs.record.toggle", "OBS: Record toggle", "mdi-record-circle-outline", _run_record_toggle, []),
+    ("obs.record.start", "OBS: Start recording", "mdi-record", _run_record_start, []),
+    ("obs.record.stop", "OBS: Stop recording", "mdi-stop", _run_record_stop, []),
+    ("obs.stream.toggle", "OBS: Stream toggle", "mdi-broadcast", _run_stream_toggle, []),
+    ("obs.stream.start", "OBS: Start stream", "mdi-play", _run_stream_start, []),
+    ("obs.stream.stop", "OBS: Stop stream", "mdi-pause", _run_stream_stop, []),
+    ("obs.replay.save", "OBS: Save replay", "mdi-content-save-outline", _run_replay, []),
+    ("obs.virtualcam.toggle", "OBS: Virtual camera", "mdi-video-outline", _run_virtualcam, []),
+    ("obs.scene.set", "OBS: Scene", "mdi-movie-open-outline", _run_scene, [OBS_SCENE_FIELD]),
+    ("obs.scene.timer", "OBS: Scene + timer", "mdi-timer-outline", _run_scene_timer,
      [OBS_SCENE_FIELD, TIMER_MINUTES, TIMER_SECONDS, SCENE_THEN,
       SCENE_THEN_TARGET]),
-    ("obs.source.filter.toggle", "OBS: Filter toggle", "🎨", _run_filter_toggle,
+    ("obs.source.filter.toggle", "OBS: Filter toggle", "mdi-palette-outline", _run_filter_toggle,
      [OBS_SOURCE_FIELD, OBS_FILTER_FIELD]),
-    ("obs.source.filter.timer", "OBS: Filter + timer", "⏳", _run_filter_timer,
+    ("obs.source.filter.timer", "OBS: Filter + timer", "mdi-timer-sand", _run_filter_timer,
      [OBS_SOURCE_FIELD, OBS_FILTER_FIELD, TIMER_MINUTES, TIMER_SECONDS,
       FILTER_THEN]),
-    ("obs.source.mute.toggle", "OBS: Mute source", "🔇", _run_mute, [OBS_SOURCE_FIELD]),
-    ("obs.source.visibility.toggle", "OBS: Toggle source", "👁", _run_visibility,
+    ("obs.source.mute.toggle", "OBS: Mute source", "mdi-volume-off", _run_mute, [OBS_SOURCE_FIELD]),
+    ("obs.source.visibility.toggle", "OBS: Toggle source", "mdi-eye-outline", _run_visibility,
      [OBS_SCENE_FIELD, OBS_SOURCE_FIELD]),
-    ("obs.source.visibility.timer", "OBS: Source + timer", "🕒", _run_visibility_timer,
+    ("obs.source.visibility.timer", "OBS: Source + timer", "mdi-clock-outline", _run_visibility_timer,
      [OBS_SCENE_FIELD, OBS_SOURCE_FIELD, TIMER_MINUTES, TIMER_SECONDS,
       SOURCE_THEN]),
 ]
@@ -808,7 +808,7 @@ def _run_obs_legacy(cfg, runtime, key):
 
 
 register(Builtin(
-    "obs", "OBS: Any command (old)", "🎬",
+    "obs", "OBS: Any command (old)", "mdi-movie-open-outline",
     [Field("command", "Command", type="select", default="record.toggle",
            options=OBS_COMMANDS),
      Field("scene", "Scene"), Field("source", "Source")],
@@ -1010,23 +1010,23 @@ CAMERA_FIELD = Field("camera", "Camera (1–5)", type="number", default=1,
                      hint="which camera in Settings ▸ PTZ")
 
 register(Builtin(
-    "ptz.preset", "PTZ: Preset", "🎯",
+    "ptz.preset", "PTZ: Preset", "mdi-target",
     [CAMERA_FIELD,
      Field("preset", "Preset number", type="number", default=1,
            hint="0–254; recall the stored position")],
     _run_ptz_preset, description=PTZ_NOTE))
 
 register(Builtin(
-    "ptz.preset.save", "PTZ: Save preset", "📌",
+    "ptz.preset.save", "PTZ: Save preset", "mdi-pin-outline",
     [CAMERA_FIELD, Field("preset", "Preset number", type="number", default=1)],
     _run_ptz_preset_save, description=PTZ_NOTE))
 
 register(Builtin(
-    "ptz.home", "PTZ: Home", "🏠", [CAMERA_FIELD],
+    "ptz.home", "PTZ: Home", "mdi-home-outline", [CAMERA_FIELD],
     _run_ptz_home, description=PTZ_NOTE))
 
 register(Builtin(
-    "ptz.move", "PTZ: Move", "🕹",
+    "ptz.move", "PTZ: Move", "mdi-arrow-all",
     [CAMERA_FIELD,
      Field("mode", "Mode", type="select", default="hold",
            options=["hold", "nudge"],
@@ -1042,7 +1042,7 @@ register(Builtin(
     description=PTZ_NOTE + "; hold to move, release to stop"))
 
 register(Builtin(
-    "ptz.zoom", "PTZ: Zoom", "🔍",
+    "ptz.zoom", "PTZ: Zoom", "mdi-magnify-plus-outline",
     [CAMERA_FIELD,
      Field("mode", "Mode", type="select", default="hold",
            options=["hold", "nudge"],
@@ -1080,7 +1080,7 @@ def _run_ptz_exposure(cfg, runtime, key):
 
 
 register(Builtin(
-    "ptz.tracking", "PTZ: Auto tracking", "👁",
+    "ptz.tracking", "PTZ: Auto tracking", "mdi-eye-outline",
     [CAMERA_FIELD,
      Field("mode", "Mode", type="select", default="toggle",
            options=["toggle", "on", "off"])],
@@ -1088,7 +1088,7 @@ register(Builtin(
     description=PTZ_NOTE + "; PTZOptics web API (autotrack&2/&3)"))
 
 register(Builtin(
-    "ptz.exposure", "PTZ: Exposure", "🔆",
+    "ptz.exposure", "PTZ: Exposure", "mdi-weather-sunny",
     [CAMERA_FIELD,
      Field("direction", "Direction", type="select", default="up",
            options=["up", "down", "reset"]),
@@ -1098,14 +1098,14 @@ register(Builtin(
     description=PTZ_NOTE + "; VISCA 0E 02/03/00, or the bright level over HTTP"))
 
 register(Builtin(
-    "ptz.focus.snap", "PTZ: Snap focus", "🎿",
+    "ptz.focus.snap", "PTZ: Snap focus", "mdi-focus-auto",
     [CAMERA_FIELD],
     _run_ptz_snap_focus,
     description=PTZ_NOTE + "; one-push autofocus — focuses once on what's framed "
                 "right now, instead of hunting continuously"))
 
 register(Builtin(
-    "ptz.focus", "PTZ: Focus", "🔭",
+    "ptz.focus", "PTZ: Focus", "mdi-focus-field",
     [CAMERA_FIELD,
      Field("mode", "Mode", type="select", default="auto",
            options=["auto", "manual", "stop", "snap"])],
@@ -1134,7 +1134,7 @@ def _run_page(cfg, runtime, key):
 
 
 register(Builtin(
-    "page", "Switch page", "📄",
+    "page", "Switch page", "mdi-file-document-outline",
     [Field("page", "Page: a number, or next / prev", type="text", default="next"),
      Field("label", "Label on the key (blank = the page's name)", type="text",
            default="", hint="e.g. 'Lyrics' or 'Cameras'")],
