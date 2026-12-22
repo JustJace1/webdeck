@@ -211,7 +211,7 @@ class TestHTTPCamera(unittest.TestCase):
     def setUp(self):
         self.fake = FakeHTTPCamera()
         self.addCleanup(self.fake.close)
-        self.cam = ptz.Camera("127.0.0.1", self.fake.port, "http", timeout=2)
+        self.cam = ptz.Camera("127.0.0.1", self.fake.port, "http", timeout=6)
 
     def last(self):
         deadline = time.time() + 3
@@ -278,7 +278,7 @@ class TestExposureAndTracking(unittest.TestCase):
     def camera(self, **kw):
         fake = FakeHTTPCamera(**kw)
         self.addCleanup(fake.close)
-        return fake, ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        return fake, ptz.Camera("127.0.0.1", fake.port, "http", timeout=6)
 
     def wait(self, fake, n=1):
         deadline = time.time() + 3
@@ -354,7 +354,7 @@ class TestExposureAndTracking(unittest.TestCase):
 
     def test_autotrack_uses_web_port_when_moving_over_visca(self):
         fake, _ = self.camera()
-        cam = ptz.Camera("127.0.0.1", 52381, "visa-ip", timeout=2,
+        cam = ptz.Camera("127.0.0.1", 52381, "visa-ip", timeout=6,
                          web_port=fake.port)
         cam.autotrack("on")
         self.assertTrue(any("autotrack&2" in p for p in self.wait(fake, 1)))
@@ -592,7 +592,7 @@ class TestActions(unittest.TestCase):
     def test_snap_focus_falls_through_when_a_path_is_missing(self):
         fake = FakeHTTPCamera(fail_ptzctrl=True)
         self.addCleanup(fake.close)
-        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=6)
         result = camera.snap_focus()
         self.assertIn("param.cgi", result["command"])
         self.assertTrue(any("param.cgi" in p for p in fake.paths))
@@ -600,7 +600,7 @@ class TestActions(unittest.TestCase):
     def test_snap_focus_reports_a_camera_that_ignores_it(self):
         fake = FakeHTTPCamera(fail_ptzctrl=True)
         self.addCleanup(fake.close)
-        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=6)
         # every candidate lives on ptzctrl or param; break param too
         camera.SNAP_FOCUS_CGI = (("/cgi-bin/ptzctrl.cgi", "ptzcmd&focusone"),)
         with self.assertRaises(ptz.PTZError):

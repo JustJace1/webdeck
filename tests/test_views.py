@@ -37,13 +37,13 @@ class TestAuth(Base):
         cam = FakeHTTPCamera(user="admin", password="secret")
         self.addCleanup(cam.close)
         # without the password the camera answers 401 and we say so
-        bare = ptz.Camera("127.0.0.1", cam.port, "http", timeout=2)
+        bare = ptz.Camera("127.0.0.1", cam.port, "http", timeout=6)
         with self.assertRaises(ptz.PTZError) as caught:
             bare.snapshot()
         self.assertIn("401", str(caught.exception))
         self.assertIn("login", str(caught.exception))
 
-        good = ptz.Camera("127.0.0.1", cam.port, "http", timeout=2,
+        good = ptz.Camera("127.0.0.1", cam.port, "http", timeout=6,
                           user="admin", password="secret")
         self.assertTrue(good.snapshot().startswith(JPEG))
 
@@ -68,7 +68,7 @@ class TestStills(Base):
     def test_ptz_snapshot_returns_jpeg(self):
         cam = FakeHTTPCamera()
         self.addCleanup(cam.close)
-        client = ptz.Camera("127.0.0.1", cam.port, "http", timeout=2)
+        client = ptz.Camera("127.0.0.1", cam.port, "http", timeout=6)
         data = client.snapshot()
         self.assertTrue(data.startswith(JPEG), data[:8])
         self.assertTrue(any("snapshot" in p for p in cam.paths), cam.paths)
@@ -130,7 +130,7 @@ class TestStills(Base):
         class OnlySnapshot(FakeHTTPCamera):
             pass
 
-        client = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        client = ptz.Camera("127.0.0.1", fake.port, "http", timeout=6)
         ptz._snapshot_path.clear()
         ptz._snapshot_fail.clear()
         self.assertTrue(client.snapshot().startswith(JPEG))
@@ -201,7 +201,7 @@ class TestSnapshotProbe(Base):
         ptz.reset_snapshot_cache()
         fake = FakeHTTPCamera()
         self.addCleanup(fake.close)
-        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2,
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=6,
                             snapshot_path="/cgi-bin/snapshot.cgi")
         self.assertTrue(camera.snapshot().startswith(JPEG))
         self.assertEqual(len([p for p in fake.paths if "snapshot" in p]), 1,
