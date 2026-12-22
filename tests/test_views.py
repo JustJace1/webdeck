@@ -374,6 +374,31 @@ class TestStreams(unittest.TestCase):
         finally:
             self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
+    def test_relay_shape_follows_the_settings(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original + [{"label": "r", "kind": "rtsp",
+                                      "target": "rtsp://x/1"}],
+                "stream_height": 720, "stream_fps": 6}})
+            self.assertEqual(self.app.runtime.stream_shape(), (720, 6))
+            self.assertEqual(self.app.runtime.masked_settings()["views"]["stream_fps"], 6)
+        finally:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original, "stream_height": 480, "stream_fps": 12}})
+
+    def test_relay_shape_is_clamped(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original, "stream_height": 4000, "stream_fps": 99}})
+            height, fps = self.app.runtime.stream_shape()
+            self.assertLessEqual(height, 1080)
+            self.assertLessEqual(fps, 30)
+        finally:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original, "stream_height": 480, "stream_fps": 12}})
+
     def test_a_still_tile_is_not_a_stream(self):
         try:
             status, _ctype, body = self.read_some("/api/stream/2.mjpg")

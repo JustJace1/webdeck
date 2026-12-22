@@ -180,7 +180,9 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
   resolution, or the reason it got nothing. Browsers can't play RTSP, so the server
   relays it through **ffmpeg** into MJPEG (`ffmpeg` must be installed — `brew
   install ffmpeg`; override the binary with `WEBDECK_FFMPEG` or the
-  `settings.views.ffmpeg` config key).
+  `settings.views.ffmpeg` config key). The relay's size and frame rate are set in
+  Settings ▸ Cameras (`stream_height`, default 480, and `stream_fps`, default 12) —
+  a 1080p camera at 12 fps is plenty for a dock and costs far less CPU than 1080p.
 
 Not every camera serves `/snapshot.jpg`. Find its still URL with:
 

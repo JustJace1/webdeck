@@ -351,8 +351,9 @@ class App:
                 cmd = [ffmpeg, "-nostdin", "-loglevel", "error"]
                 if url.lower().startswith("rtsp://"):
                     cmd += ["-rtsp_transport", "tcp"]
-                cmd += ["-i", url, "-an", "-vf", "scale=-2:480", "-r", "12",
-                        "-q:v", "7", "-f", "mpjpeg", "-"]
+                height, fps = app.runtime.stream_shape()
+                cmd += ["-i", url, "-an", "-vf", f"scale=-2:{height}",
+                        "-r", str(fps), "-q:v", "7", "-f", "mpjpeg", "-"]
                 try:
                     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                             stderr=subprocess.DEVNULL, bufsize=0)

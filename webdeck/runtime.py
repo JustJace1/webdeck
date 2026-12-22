@@ -295,6 +295,19 @@ class Runtime:
             raise KeyError("no such preview tile")
         return tiles[int(index)]
 
+    def stream_shape(self):
+        """(height, fps) for relayed streams, from the views settings."""
+        views = self.config.get("settings", {}).get("views") or {}
+        try:
+            height = int(views.get("stream_height") or 480)
+        except (TypeError, ValueError):
+            height = 480
+        try:
+            fps = int(views.get("stream_fps") or 12)
+        except (TypeError, ValueError):
+            fps = 12
+        return max(180, min(height, 1080)), max(1, min(fps, 30))
+
     def ffmpeg_path(self):
         """ffmpeg for RTSP tiles: env, then config, then PATH."""
         import shutil as _shutil
@@ -502,9 +515,12 @@ class Runtime:
             has_password = bool(safe.pop("password", ""))
             safe["has_password"] = has_password
             cameras.append(safe)
+        views = self.config.get("settings", {}).get("views") or {}
         return {"obs": obs,
                 "ptz": {"cameras": cameras},
-                "views": {"tiles": [dict(t) for t in self.view_tiles()]}}
+                "views": {"tiles": [dict(t) for t in self.view_tiles()],
+                          "stream_height": views.get("stream_height") or 480,
+                          "stream_fps": views.get("stream_fps") or 12}}
 
     def update_global_settings(self, incoming):
         from . import obs as obs_mod
@@ -553,9 +569,15 @@ class Runtime:
         views_in = (incoming or {}).get("views")
         if views_in is not None and isinstance(views_in.get("tiles"), list):
             tiles = [self._clean_tile(t) for t in views_in["tiles"]]
+            views = {"tiles": tiles[:self.MAX_VIEWS]}
+            for key in ("stream_height", "stream_fps"):
+                if views_in.get(key) not in (None, ""):
+                    try:
+                        views[key] = int(views_in[key])
+                    except (TypeError, ValueError):
+                        pass
             with self.lock:
-                self.config.setdefault("settings", {})["views"] = {
-                    "tiles": tiles[:self.MAX_VIEWS]}
+                self.config.setdefault("settings", {})["views"] = views
         with self.lock:
             self.config.setdefault("settings", {})["obs"] = current
             self.save()
