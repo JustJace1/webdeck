@@ -79,8 +79,10 @@
   <div class="spacer"></div>
   <span class="meta" id="fps"></span>
   <a class="btn small" href="/">Decks</a>
-  <a class="btn small" href="/config">Configure</a>
+  <a class="btn small" href="/config">Wall tiles</a>
+  <button class="btn small" id="fullscreen" title="Hide the top bar (?chrome=0 does the same on load)">⤢</button>
 </div>
+<button class="kiosk-exit" id="kiosk-exit" title="Show the buttons again (Esc)" aria-label="Exit full screen">✕</button>
 <div class="wall" id="wall"></div>
 <div class="toast" id="toast"></div>
 
@@ -93,6 +95,31 @@ if (flag(params.get('chrome') === null ? null : params.get('chrome') === '0' ? '
     || location.hash.replace('#', '').toLowerCase() === 'kiosk') {
   document.body.classList.add('kiosk');
 }
+// the same bargain as the deck: kiosk hides the buttons, so it has a way out
+function setKiosk(on) {
+  document.body.classList.toggle('kiosk', !!on);
+  const url = new URL(location.href);
+  for (const key of ['kiosk', 'embed', 'dock']) url.searchParams.delete(key);
+  if (on) url.searchParams.set('chrome', '0'); else url.searchParams.delete('chrome');
+  url.hash = '';
+  history.replaceState(null, '', url);
+  // the grid is CSS-driven, so hiding the bar is all it takes to refit
+}
+$('#fullscreen').onclick = () => setKiosk(!document.body.classList.contains('kiosk'));
+$('#kiosk-exit').onclick = () => setKiosk(false);
+let wakeTimer = null;
+const wake = () => {
+  if (!document.body.classList.contains('kiosk')) return;
+  document.body.classList.add('woke');
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => document.body.classList.remove('woke'), 1800);
+};
+document.addEventListener('pointermove', wake, { passive: true });
+document.addEventListener('pointerdown', wake, { passive: true });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') setKiosk(false);
+});
+
 // how often each tile asks for a fresh frame
 const EVERY = Math.max(200, parseInt(params.get('every') || '1000', 10) || 1000);
 // ask the server for a frame roughly the size we display

@@ -499,3 +499,30 @@ body.kiosk.in-folder .deck-stage { padding-top: 26px; }
   font-size: 9.5px; letter-spacing: .02em; color: #8d94a3;
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+
+/* ---- ways out of kiosk mode ------------------------------------------
+   ?chrome=0 hides every button, which is right until you hide it by
+   accident (or a dock is 4 keys wide and you need the config). This sits
+   in the top-right corner, faint until you move the pointer or tap.     */
+.kiosk-exit {
+  position: fixed; top: 7px; right: 7px; z-index: 70;
+  width: 30px; height: 30px; border-radius: 8px; padding: 0;
+  display: none; place-items: center;
+  font: 500 15px/1 ui-monospace, monospace;
+  color: #cfd4de; background: rgba(12, 13, 17, .55);
+  border: 1px solid rgba(255, 255, 255, .14);
+  cursor: pointer; opacity: .28; backdrop-filter: blur(6px);
+  transition: opacity .16s ease;
+}
+body.kiosk .kiosk-exit { display: grid; }
+/* a key may sit under the corner: only take clicks once the pointer has moved,
+   so a stray tap still lands on the key */
+body.kiosk .kiosk-exit { pointer-events: none; }
+body.kiosk.woke .kiosk-exit { pointer-events: auto; }
+.kiosk-exit:hover, .kiosk-exit:focus-visible, body.kiosk.woke .kiosk-exit { opacity: 1; }
+body.kiosk .kiosk-exit:active { transform: scale(.94); }
+
+/* the deck's name is also the way back to the deck picker */
+.deckname-link { text-decoration: none; color: inherit; }
+.deckname-link:hover h1 { color: var(--accent); }
+.deckname-link h1 { transition: color .12s ease; }

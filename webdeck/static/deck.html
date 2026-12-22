@@ -15,11 +15,12 @@
 <body class="page">
 <div class="topbar">
   <span class="dot" id="dot"></span>
-  <h1 id="deckname">webdeck</h1>
+  <a class="deckname-link" href="/" title="all decks"><h1 id="deckname">webdeck</h1></a>
   <div class="tabs" id="pages"></div>
   <div class="spacer"></div>
+  <a class="btn small" href="/views" title="the camera wall">Cameras</a>
   <a class="btn small" id="editlink" href="/config">Configure</a>
-  <button class="btn small" id="fullscreen" title="Hide the top bar (or use ?chrome=0)">⤢</button>
+  <button class="btn small" id="fullscreen" title="Hide the top bar (?chrome=0 does the same on load)">⤢</button>
 </div>
 
 <div class="deck-stage">
@@ -28,6 +29,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<button class="kiosk-exit" id="kiosk-exit" title="Show the buttons again (Esc)" aria-label="Exit full screen">✕</button>
 
 <script>
 const $ = (s, r = document) => r.querySelector(s);
@@ -257,18 +259,47 @@ function keyEl(k, i) {
   return el;
 }
 
-/* ---- chrome toggling -------------------------------------------------- */
-$('#fullscreen').onclick = () => {
-  kiosk = !kiosk;
+/* ---- chrome toggling --------------------------------------------------
+   Kiosk hides everything, so it must be easy to undo: the ⤢ button, Esc,
+   or the ✕ that appears in the corner (faint until the pointer moves).   */
+function setKiosk(on) {
+  kiosk = !!on;
   document.body.classList.toggle('kiosk', kiosk);
+  // keep the address bar honest: a refresh should land in the same mode,
+  // and one tidy flag is all it takes
+  const url = new URL(location.href);
+  for (const key of ['kiosk', 'fullscreen', 'embed', 'dock']) url.searchParams.delete(key);
+  if (kiosk) url.searchParams.set('chrome', '0');
+  else url.searchParams.delete('chrome');
+  url.hash = '';
+  history.replaceState(null, '', url);
   render();
-};
+}
+$('#fullscreen').onclick = () => setKiosk(!kiosk);
+$('#kiosk-exit').onclick = () => setKiosk(false);
+
+// wake the ✕ when the pointer moves, then let it fade back
+let wakeTimer = null;
+document.addEventListener('pointermove', () => {
+  if (!kiosk) return;
+  document.body.classList.add('woke');
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => document.body.classList.remove('woke'), 1800);
+}, { passive: true });
+document.addEventListener('pointerdown', () => {
+  if (!kiosk) return;
+  document.body.classList.add('woke');
+  clearTimeout(wakeTimer);
+  wakeTimer = setTimeout(() => document.body.classList.remove('woke'), 1800);
+}, { passive: true });
+
 window.addEventListener('keydown', (ev) => {
   if (ev.key === 'f' && (ev.metaKey || ev.ctrlKey)) {
     ev.preventDefault();
-    $('#fullscreen').click();
-  } else if (ev.key === 'Escape' && stack.length) {
-    leaveFolder();
+    setKiosk(!kiosk);
+  } else if (ev.key === 'Escape') {
+    if (stack.length) leaveFolder();
+    else if (kiosk) setKiosk(false);
   }
 });
 

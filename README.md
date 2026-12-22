@@ -53,6 +53,12 @@ http://127.0.0.1:8090/streaming?chrome=0
 apply. The dock is drag-resizable and the deck re-fits live; the ⤢ button in the
 top bar toggles the same mode (so does <kbd>⌘F</kbd>).
 
+**Getting out again:** kiosk hides every button, so there are three ways back —
+the <kbd>⤢</kbd> toggle in the top bar, <kbd>Esc</kbd>, or the faint **✕** in the
+top-right corner, which wakes when you move the pointer (it stays click-through
+until then, so a key underneath still gets the tap). Leaving kiosk also cleans the
+URL, so a refresh doesn't drop you back into it.
+
 Folder keys still work in kiosk mode — a slim breadcrumb appears in the corner
 while you're inside one, and the deck reserves space for it instead of covering
 a key.

@@ -148,7 +148,19 @@ async function load() {
         <a class="btn small primary" href="${esc(d.url)}">Open</a>
         <a class="btn small" href="/config/${esc(d.id)}">Configure</a>
         <a class="btn small" href="${esc(d.url)}?chrome=0" target="_blank" title="chromeless, for an OBS dock">⤢</a>
+        <button class="btn small copy" type="button" data-url="${esc(location.origin + d.url)}?chrome=0"
+                title="copy the chromeless URL to paste into an OBS browser dock">Copy dock URL</button>
       </div>`;
+    card.querySelector('.copy').onclick = async (ev) => {
+      const url = ev.target.dataset.url;
+      try {
+        await navigator.clipboard.writeText(url);
+        toast('copied — paste it into an OBS browser dock');
+      } catch (e) {
+        // clipboard needs https/localhost in some browsers; show it instead
+        toast(url);
+      }
+    };
     wrap.appendChild(card);
   });
   $('#port').textContent = location.port || '80';
