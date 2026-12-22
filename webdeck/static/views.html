@@ -114,7 +114,15 @@ function tileEl(tile, index) {
     return el;
   }
 
-  let last = 0, failures = 0, timer = null, stopped = false;
+  let last = 0, failures = 0, timer = null, stopped = false, gap = EVERY;
+
+  // strictly one request at a time: a slow camera must never be asked for a
+  // second frame while the first is still on its way (that's what made tiles
+  // flicker to 'no signal' on a 160 kB snapshot)
+  const again = (ms) => {
+    clearTimeout(timer);
+    if (!stopped) timer = setTimeout(tick, ms);
+  };
 
   const tick = () => {
     if (stopped) return;
@@ -128,9 +136,14 @@ function tileEl(tile, index) {
       el.classList.remove('error');
       img.style.display = '';
       const m = el.querySelector('.msg'); if (m) m.remove();
+      gap = EVERY;
+      again(EVERY);
     };
     probe.onerror = () => {
       failures++;
+      // back off instead of hammering a camera that just refused
+      gap = Math.min(10000, EVERY * Math.pow(2, Math.min(failures - 1, 4)));
+      again(gap);
       if (failures >= 2) {
         el.classList.add('error');
         el.classList.remove('live');
@@ -139,18 +152,33 @@ function tileEl(tile, index) {
           msg.className = 'msg';
           msg.textContent = 'no signal';
           el.appendChild(msg);
-          // ask the server why, and put the real reason on the tile
-          fetch(`/api/view-status/${index}`).then(r => r.json()).then((j) => {
-            const why = String(j.error || 'unknown');
+          // ask the very URL that failed why it failed, so the tile can say it
+          fetch(url).then(async (r) => {
+            let why;
+            if (r.ok) {
+              const blob = await r.blob();
+              why = `a ${blob.size}-byte frame arrived but the browser wouldn't `
+                  + 'decode it';
+            } else {
+              try {
+                const j = await r.json();
+                why = String(j.error || `HTTP ${r.status}`);
+              } catch (_) {
+                why = `HTTP ${r.status}`;
+              }
+            }
             const short = why.length > 110 ? why.slice(0, 107) + '…' : why;
-            msg.innerHTML = `no signal<br><span class="why">${esc(short)}</span>`;
+            msg.innerHTML = `no signal<br><span class="why">${esc(short)}</span>`
+              + `<br><span class="why">retrying in ${Math.round(gap / 1000)}s</span>`;
             el.title = why;              // full detail on hover
-          }).catch(() => {});
+          }).catch((err) => {
+            msg.innerHTML = `no signal<br><span class="why">${esc(
+              'the request itself failed: ' + err)}</span>`;
+          });
         }
       }
     };
     probe.src = url;
-    timer = setTimeout(tick, EVERY);
   };
 
   // don't hammer the camera when the tab/dock is hidden

@@ -107,6 +107,40 @@ class TestStills(Base):
             obs.source_screenshot("127.0.0.1", 4455, "", "")
 
 
+class TestSlowCamera(Base):
+    """A camera slower than the poll interval must not blank the tile."""
+
+    def test_a_slow_still_still_arrives(self):
+        import threading
+        import time as _time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        class Slow(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if "snapshot" not in self.path:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                _time.sleep(2.5)
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(JPEG)))
+                self.end_headers()
+                self.wfile.write(JPEG)
+
+            def log_message(self, *a):
+                pass
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        ptz.reset_snapshot_cache()
+        camera = ptz.Camera("127.0.0.1", srv.server_address[1], "http")
+        self.assertTrue(camera.snapshot().startswith(JPEG[:2]))
+
+
 class TestSnapshotProbe(Base):
     def test_probe_finds_the_working_path(self):
         ptz.reset_snapshot_cache()

@@ -156,7 +156,10 @@ second, with a red dot when a feed stops answering.
 
 MEDIA: docs/shot-cameras-wall.png
 
-Stills (`obs`, `ptz`) refresh about once a second; `mjpeg` and `rtsp` tiles are a
+Each still tile asks for one frame at a time (never a second request while the
+first is in flight) and backs off up to 10 s when a camera refuses, so a slow
+camera keeps its picture instead of flickering. Stills (`obs`, `ptz`) refresh
+about once a second; `mjpeg` and `rtsp` tiles are a
 single long request and play as video, reconnecting themselves if the camera
 drops. Use `python3 -m webdeck snapshot <ip>` to see which of the three a camera
 actually offers — it prints still paths and flags any multipart stream it finds.

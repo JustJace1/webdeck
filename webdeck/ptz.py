@@ -393,7 +393,10 @@ class Camera:
         for candidate in tried:
             url = base + candidate
             try:
-                with self._open(url, timeout=min(timeout or self.timeout, 2.5)) as resp:
+                # once the path is known, be patient with a slow camera
+                patient = bool(path or cached_path)
+                limit = timeout or (6.0 if patient else 4.0)
+                with self._open(url, timeout=limit) as resp:
                     data = resp.read()
                     ctype = resp.headers.get("Content-Type", "")
                     if data[:2] == b"\xff\xd8" or "image" in ctype:
