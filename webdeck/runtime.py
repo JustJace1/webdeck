@@ -295,6 +295,14 @@ class Runtime:
             raise KeyError("no such preview tile")
         return tiles[int(index)]
 
+    LAYOUTS = ("auto", "square", "1", "2", "3")
+
+    def view_layout(self):
+        """How the camera wall arranges its tiles: auto, square, or a column count."""
+        views = self.config.get("settings", {}).get("views") or {}
+        layout = str(views.get("layout") or "auto").strip().lower()
+        return layout if layout in self.LAYOUTS else "auto"
+
     def stream_shape(self):
         """(height, fps) for relayed streams, from the views settings."""
         views = self.config.get("settings", {}).get("views") or {}
@@ -519,6 +527,7 @@ class Runtime:
         return {"obs": obs,
                 "ptz": {"cameras": cameras},
                 "views": {"tiles": [dict(t) for t in self.view_tiles()],
+                          "layout": self.view_layout(),
                           "stream_height": views.get("stream_height") or 480,
                           "stream_fps": views.get("stream_fps") or 12}}
 
@@ -569,13 +578,21 @@ class Runtime:
         views_in = (incoming or {}).get("views")
         if views_in is not None and isinstance(views_in.get("tiles"), list):
             tiles = [self._clean_tile(t) for t in views_in["tiles"]]
+            previous = (self.config.get("settings", {}).get("views") or {})
+            # a payload that only carries tiles must not wipe the other keys
             views = {"tiles": tiles[:self.MAX_VIEWS]}
+            for key in ("layout", "stream_height", "stream_fps"):
+                if previous.get(key) not in (None, ""):
+                    views[key] = previous[key]
             for key in ("stream_height", "stream_fps"):
                 if views_in.get(key) not in (None, ""):
                     try:
                         views[key] = int(views_in[key])
                     except (TypeError, ValueError):
                         pass
+            layout = str(views_in.get("layout") or "").strip().lower()
+            if layout in self.LAYOUTS:
+                views["layout"] = layout
             with self.lock:
                 self.config.setdefault("settings", {})["views"] = views
         with self.lock:

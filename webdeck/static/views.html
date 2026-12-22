@@ -197,16 +197,36 @@ function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
+// auto = let the browser fit as many columns as it can (the old behaviour);
+// square = a balanced grid (2x2 for four cameras, 3x2 for five or six);
+// 1/2/3 = that many columns, whatever the window width
+function applyLayout(count, mode) {
+  const wall = $('#wall');
+  let cols = null;
+  if (mode === 'square') cols = Math.ceil(Math.sqrt(count));
+  else if (/^[1-6]$/.test(mode)) cols = Number(mode);
+  if (!cols) {
+    wall.style.gridTemplateColumns = '';
+    wall.style.gridTemplateRows = '';
+    return;
+  }
+  wall.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+  wall.style.gridTemplateRows = `repeat(${Math.ceil(count / cols)}, minmax(0, 1fr))`;
+}
+
 async function boot() {
-  const { tiles } = await (await fetch('/api/views')).json();
+  const { tiles, layout } = await (await fetch('/api/views')).json();
   const wall = $('#wall');
   if (!tiles.length) {
     wall.innerHTML = '<div class="empty"><p>No preview tiles yet.</p>'
       + '<p class="meta">Add cameras in the configurator → <a href="/config">Settings ▸ Cameras</a>.</p></div>';
     return;
   }
+  const mode = (params.get('layout') || layout || 'auto').toLowerCase();
+  applyLayout(tiles.length, mode);
   tiles.forEach((tile, i) => wall.appendChild(tileEl(tile, i)));
-  $('#fps').textContent = `${tiles.length} camera${tiles.length === 1 ? '' : 's'} · ${EVERY} ms`;
+  $('#fps').textContent =
+    `${tiles.length} camera${tiles.length === 1 ? '' : 's'} · ${EVERY} ms · ${mode}`;
 }
 
 window.addEventListener('resize', () => location.reload());

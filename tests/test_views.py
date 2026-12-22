@@ -374,6 +374,30 @@ class TestStreams(unittest.TestCase):
         finally:
             self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
+    def test_layout_defaults_to_auto_and_clamps_odd_values(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original, "layout": "sideways"}})
+            self.assertEqual(self.app.runtime.view_layout(), "auto")
+            for want in ("square", "1", "2", "3"):
+                self.app.runtime.update_global_settings({"views": {
+                    "tiles": original, "layout": want}})
+                self.assertEqual(self.app.runtime.view_layout(), want)
+                self.assertEqual(
+                    self.app.runtime.masked_settings()["views"]["layout"], want)
+            # a tiles-only save keeps the choice
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+            self.assertEqual(self.app.runtime.view_layout(), "3")
+        finally:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": original, "layout": "auto"}})
+
+    def test_api_views_reports_the_layout(self):
+        payload = json.loads(urllib.request.urlopen(
+            self.base + "/api/views", timeout=5).read())
+        self.assertIn("layout", payload)
+
     def test_relay_shape_follows_the_settings(self):
         original = self.app.runtime.view_tiles()
         try:

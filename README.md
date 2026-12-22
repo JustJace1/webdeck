@@ -156,6 +156,12 @@ second, with a red dot when a feed stops answering.
 
 MEDIA: docs/shot-cameras-wall.png
 
+**Arranging the wall.** Settings ▸ Cameras ▸ Layout picks how the tiles sit:
+*fit as many columns as will fit* (the default), **balanced grid** (2×2 for four
+cameras, 3×2 for five or six, one big tile for one), or a fixed 1/2/3 columns.
+Anything can be overridden per window with `?layout=square` or `?layout=2` on the
+wall URL — handy when a dock is short and wide and the deck is on a tall screen.
+
 Each still tile asks for one frame at a time (never a second request while the
 first is in flight) and backs off up to 10 s when a camera refuses, so a slow
 camera keeps its picture instead of flickering. Stills (`obs`, `ptz`) refresh

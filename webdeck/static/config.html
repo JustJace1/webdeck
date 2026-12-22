@@ -938,6 +938,21 @@ $('#views-settings').onclick = async () => {
   }
 
   const html = `
+    <h3 class="sec">Layout</h3>
+    <div class="row" style="display:flex;gap:10px;align-items:center;margin-bottom:6px">
+      <select id="view-layout">
+        <option value="auto"${((s.views && s.views.layout) || 'auto') === 'auto' ? ' selected' : ''}>Fit as many columns as will fit</option>
+        <option value="square"${(s.views && s.views.layout) === 'square' ? ' selected' : ''}>Balanced grid (square-ish)</option>
+        <option value="1"${(s.views && String(s.views.layout)) === '1' ? ' selected' : ''}>One column</option>
+        <option value="2"${(s.views && String(s.views.layout)) === '2' ? ' selected' : ''}>Two columns</option>
+        <option value="3"${(s.views && String(s.views.layout)) === '3' ? ' selected' : ''}>Three columns</option>
+      </select>
+    </div>
+    <p class="meta">Balanced grid gives 2×2 for four cameras, 3×2 for five or six,
+      1×1 for a single one — each tile keeps its shape instead of stretching a column.
+      Add <code>?layout=square</code> (or <code>?layout=2</code>) to the wall URL to
+      override it for one window.</p>
+
     <h3 class="sec">Live streams</h3>
     <div class="row" style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
       <label class="meta">RTSP/MJPEG size
@@ -982,6 +997,7 @@ $('#views-settings').onclick = async () => {
   };
   const saveTiles = async () => api('/api/settings', { views: {
     tiles: collect(),
+    layout: (($('#view-layout') || {}).value) || 'auto',
     stream_height: Number(($('#stream-height') || {}).value) || 480,
     stream_fps: Number(($('#stream-fps') || {}).value) || 12,
   } });
