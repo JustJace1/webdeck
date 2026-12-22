@@ -65,6 +65,22 @@ class DeckCase(unittest.TestCase):
         self.assertEqual(self.app.runtime.press(instance, deck_id=deck_id),
                          {"page": "next"})
 
+    def test_page_keys_name_themselves(self):
+        deck_id = self._deck()[0]["id"]
+        self.add_page(deck_id, "Second")
+        cases = [
+            ({"page": 1}, "→ Second"),
+            ({"page": "next"}, "Next ▸"),
+            ({"page": "prev"}, "◂ Prev"),
+            ({"page": 0, "label": "Lyrics"}, "Lyrics"),
+        ]
+        for n, (settings, want) in enumerate(cases):
+            inst = self.set_key(deck_id, 0, n, {"action": "page",
+                                                "settings": settings})
+            view = self.app.runtime.key_view(
+                self.app.runtime.find(inst, self.app.runtime.deck(deck_id)))
+            self.assertEqual(view["title"], want, settings)
+
     def test_page_names_and_deck_lookup(self):
         deck_id = self._deck()[0]["id"]
         self.assertIn("Home", self.app.runtime.page_names(deck_id))

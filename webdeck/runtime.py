@@ -1363,6 +1363,30 @@ class Runtime:
             except Exception:
                 pass
 
+    def page_label(self, inst):
+        """What a page key should say: a custom label, else where it goes."""
+        settings = inst.get("settings") or {}
+        label = str(settings.get("label") or "").strip()
+        if label:
+            return label
+        raw = settings.get("page")
+        if isinstance(raw, str):
+            raw = raw.strip().lower()
+        if raw in ("next", "", None):
+            return "Next ▸"
+        if raw == "prev":
+            return "◂ Prev"
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            return ""
+        deck = self.deck_of(inst.get("id")) or self.deck()
+        pages = [p.get("name") or f"Page {i}"
+                 for i, p in enumerate((deck or {}).get("pages") or [])]
+        if 0 <= number < len(pages):
+            return f"→ {pages[number]}"
+        return f"Page {number}"
+
     def key_view(self, inst, key_index=0):
         if not inst:
             return None
@@ -1389,6 +1413,9 @@ class Runtime:
             "last": inst.get("last", ""),
             "flash": inst.get("flash"),
         }
+        if (inst.get("kind") == "builtin" and inst.get("action") == "page"):
+            # page keys name themselves, so a row of them makes sense at a glance
+            view["title"] = self.page_label(inst) or view["title"]
         self._obs_bits(view, inst)
         if (inst.get("kind") == "builtin"
                 and str(inst.get("action") or "").startswith("ptz.")):

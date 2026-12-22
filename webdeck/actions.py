@@ -1114,7 +1114,9 @@ def _run_page(cfg, runtime, key):
 
 register(Builtin(
     "page", "Switch page", "📄",
-    [Field("page", "Page: a number, or next / prev", type="text", default="next")],
+    [Field("page", "Page: a number, or next / prev", type="text", default="next"),
+     Field("label", "Label on the key (blank = the page's name)", type="text",
+           default="", hint="e.g. 'Lyrics' or 'Cameras'")],
     _run_page))
 
 

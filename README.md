@@ -162,6 +162,11 @@ the OBS dock doesn't. Set the page field to a number (`1` = second page) or to
 `next` / `prev` to cycle; `next` is the default, so one key can walk a service's
 pages without renaming anything when you add a page.
 
+Page keys label themselves: `→ Slides` for a numbered target, `Next ▸` / `◂ Prev`
+for the cycling ones. Type anything in the key's **Label** field to override it —
+`Lyrics`, `Cameras`, `Back to countdown` — so a row of page keys reads like a list
+of what's on them instead of four identical icons.
+
 **Arranging the wall.** Settings ▸ Cameras ▸ Layout picks how the tiles sit:
 *fit as many columns as will fit* (the default), **balanced grid** (2×2 for four
 cameras, 3×2 for five or six, one big tile for one), or a fixed 1/2/3 columns.
