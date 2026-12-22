@@ -143,6 +143,53 @@ def cmd_decks(args):
     return 0
 
 
+def cmd_users(args):
+    """List, add or remove accounts — the same thing the Users drawer does."""
+    from .plugins import PluginManager
+    from .runtime import Runtime
+    rt_path = args.config or os.path.expanduser("~/.webdeck/profiles.json")
+    rt = Runtime(rt_path, PluginManager(lambda: 1, extra_dirs=[]))
+
+    if args.action == "list" or not args.action:
+        users = rt.account_list()
+        if not users:
+            print("no accounts — anyone who can reach the server sees every deck")
+            print("add one with: webdeck users add <name> --decks main,streaming")
+            return 0
+        for u in users:
+            decks = "every deck" if u["decks"] == ["*"] else ", ".join(u["decks"]) or "-"
+            print(f"{u['name']:16} {decks:32} {'owner' if u['admin'] else ''}")
+        return 0
+
+    if args.action == "add":
+        password = args.password
+        if not password:
+            import getpass
+            password = getpass.getpass(f"password for {args.name}: ")
+            again = getpass.getpass("again: ")
+            if password != again:
+                print("those don't match — nothing changed")
+                return 1
+        if not password:
+            print("a password is required")
+            return 1
+        user = rt.set_account(args.name, password=password,
+                              decks=args.decks or None,
+                              admin=True if args.admin else None)
+        decks = "every deck" if user["decks"] == ["*"] else ", ".join(user["decks"])
+        print(f"{user['name']} can sign in for: {decks}"
+              f"{' (owner)' if user['admin'] else ''}")
+        return 0
+
+    if args.action == "remove":
+        if rt.remove_account(args.name):
+            print(f"removed {args.name}")
+            return 0
+        print(f"no account called {args.name}")
+        return 1
+    return 2
+
+
 def cmd_import(args):
     from . import importer
     parsed = importer.parse_profile(args.file, args.name)
@@ -269,6 +316,16 @@ def build_parser():
 
     ac = sub.add_parser("actions", help="list built-in actions")
     ac.set_defaults(func=cmd_actions)
+
+    us = sub.add_parser("users", help="who may open which deck")
+    us.add_argument("action", nargs="?", default="list",
+                    choices=["list", "add", "remove"])
+    us.add_argument("name", nargs="?", default="")
+    us.add_argument("--password", default=None)
+    us.add_argument("--decks", default="", help="comma-separated deck paths")
+    us.add_argument("--admin", action="store_true", help="owner: every deck")
+    us.add_argument("--config", default=None)
+    us.set_defaults(func=cmd_users)
 
     dl = sub.add_parser("decks", help="list decks")
     dl.add_argument("--config", default=None)

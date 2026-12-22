@@ -68,6 +68,21 @@
   .fld.sz { flex: none; }
   .fld .pair { display: flex; align-items: center; gap: 6px; }
   .fld .x { color: var(--ink-faint); font-size: 12px; }
+  /* users drawer / generic rows */
+  .cols { display: flex; gap: 8px; flex-wrap: wrap; }
+  .cols input[type=text], .cols input[type=password] { flex: 1 1 150px; min-width: 0; }
+  .userrow { border: 1px solid var(--line, #262a34); border-radius: 10px;
+             padding: 9px 11px; margin-bottom: 7px; background: #141620; }
+  .userrow .uhead { display: flex; align-items: center; gap: 8px; }
+  .userrow .uhead .spacer { flex: 1; }
+  .userrow .meta { margin: 4px 0 0; }
+  .chip { font: 500 10px/1 var(--mono, monospace); letter-spacing: .08em;
+          text-transform: uppercase; padding: 4px 6px; border-radius: 6px;
+          background: #20263a; color: #9fc0ff; }
+  .ticks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 10px; }
+  .tick { display: flex; align-items: center; gap: 6px; font-size: 12.5px;
+          color: var(--ink-dim, #b9c0cd); }
+  .tick input { width: 15px; height: 15px; }
   .tile-card input, .tile-card select { width: 100%; font-size: 13px; padding: 8px 10px; }
   .tile-card input[type=number] { width: 52px; text-align: center; }
   .tile-card .tile-test { align-self: flex-end; height: 32px; }
@@ -120,6 +135,7 @@
   <button class="btn small" id="obs-settings">OBS</button>
   <button class="btn small" id="ptz-settings">PTZ</button>
   <button class="btn small" id="views-settings">Cameras</button>
+  <button class="btn small" id="users-settings">Users</button>
   <a class="btn small" href="/">All decks</a>
 </div>
 
@@ -1424,6 +1440,76 @@ function cameraBlock(n, cam) {
       </div>
       <div class="cam-out meta" id="cam-out-${n}"></div>
     </div>`;
+}
+
+/* ---------- users: who may open which deck ---------------------------- */
+$('#users-settings').onclick = async () => {
+  {
+    const data = await api('/api/users');
+    const decks = data.decks || [];
+    const rows = (data.users || []).map(u => `
+      <div class="userrow" data-name="${esc(u.name)}">
+        <div class="uhead">
+          <b>${esc(u.name)}</b>
+          ${u.admin ? '<span class="chip">owner</span>' : ''}
+          <span class="spacer"></span>
+          <button class="ghost small u-del" type="button">Remove</button>
+        </div>
+        <p class="meta">${u.admin ? 'every deck, plus settings'
+          : (u.decks.includes('*') ? 'every deck'
+             : (u.decks.length ? u.decks.map(d => '/' + esc(d)).join(' · ') : 'no decks yet'))}</p>
+      </div>`).join('') || '<p class="meta">No accounts yet — this server is open to anyone who can reach it.</p>';
+
+    const boxes = decks.map(d => `
+      <label class="tick"><input type="checkbox" class="u-deck" value="${esc(d)}">
+        <span>/${esc(d)}</span></label>`).join('') || '<p class="meta">No decks yet.</p>';
+
+    const html = `
+      <p class="meta">Each account gets its own password and only the decks you tick.
+      This machine (and the access token) always stays owner, so plugins keep working.</p>
+      <div class="sec">Accounts</div>
+      ${rows}
+      <div class="sec">Add someone</div>
+      <div class="cols">
+        <input type="text" id="u-name" placeholder="name" autocomplete="off">
+        <input type="password" id="u-pass" placeholder="password" autocomplete="new-password">
+      </div>
+      <div class="sec">Decks they may open</div>
+      <div class="ticks" id="u-decks">${boxes}</div>
+      <label class="tick"><input type="checkbox" id="u-admin"><span>owner — everything, including settings</span></label>
+      <p class="meta" id="u-note"></p>`;
+    openDrawer('Users', html, []);
+    wireUsers();
+  }
+};
+
+function wireUsers() {
+  document.querySelectorAll('.userrow .u-del').forEach(btn => {
+    btn.onclick = async () => {
+      const name = btn.closest('.userrow').dataset.name;
+      if (!confirm(`remove ${name}? they lose access immediately`)) return;
+      await api('/api/users/delete', { name });
+      closeDrawer();
+      $('#users-settings').click();
+    };
+  });
+  const save = document.createElement('button');
+  save.className = 'primary'; save.textContent = 'Add';
+  save.onclick = async () => {
+    const name = $('#u-name').value.trim();
+    const password = $('#u-pass').value;
+    const decks = [...document.querySelectorAll('.u-deck:checked')].map(c => c.value);
+    const admin = $('#u-admin').checked;
+    if (!name) return toast('a name, please');
+    if (!admin && !decks.length) return toast('tick at least one deck');
+    try {
+      await api('/api/users', { name, password, decks: admin ? ['*'] : decks, admin });
+      closeDrawer();
+      $('#users-settings').click();
+      toast(`${name} can now sign in`);
+    } catch (e) { toast('error: ' + e.message); }
+  };
+  $('#drawer-foot').appendChild(save);
 }
 
 $('#ptz-settings').onclick = async () => {

@@ -28,7 +28,9 @@
   <h1>webdeck</h1>
   <div class="spacer"></div>
   <a class="btn small" href="/views">Cameras</a>
-  <a class="btn small" href="/config">Configurator</a>
+  <a class="btn small" id="cfg-link" href="/config">Configurator</a>
+  <span class="meta" id="who" style="margin-left:10px;font-size:12px;color:#8b93a3"></span>
+  <a class="btn small" id="signout" href="/logout" style="display:none">Sign out</a>
 </div>
 
 <div class="wrap">
@@ -208,6 +210,23 @@ $('#import').onclick = async () => {
     toast('import failed: ' + e.message);
   }
 };
+
+// who am I: this Mac stays owner; a signed-in guest sees only their decks
+(async () => {
+  try {
+    const me = await api('/api/whoami');
+    if (me.accounts || !me.owner) {
+      $('#who').textContent = me.owner && me.who === 'owner' ? '' : `signed in as ${me.who}`;
+      if (!me.owner) {
+        $('#signout').style.display = '';
+        $('#cfg-link').style.display = 'none';
+        $('#who').textContent = `signed in as ${me.who}`;
+      } else if (me.who !== 'owner') {
+        $('#signout').style.display = '';
+      }
+    }
+  } catch (e) { /* older server */ }
+})();
 
 load();
 </script>

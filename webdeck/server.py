@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+from html import escape as html_escape
 import os
 import subprocess
 import sys
@@ -27,6 +28,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import actions, icons, importer, observe, plugins, ws
+from . import users as accounts
 from .runtime import Runtime
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -100,6 +102,25 @@ p{margin:0;color:#8b93a3;font-size:12px}</style>
 <input name="t" type="password" placeholder="token" autofocus>
 <button>Unlock</button></form>"""
 
+LOGIN_USERS = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>webdeck</title>
+<style>body{font:14px -apple-system,system-ui,sans-serif;background:#0b0c10;color:#e7eaf0;
+display:grid;place-items:center;height:100vh;margin:0}
+form{background:#14161c;border:1px solid #262a34;border-radius:14px;padding:22px;display:grid;gap:10px;min-width:240px}
+input,button{font:14px ui-monospace,monospace;padding:9px 11px;border-radius:9px;
+border:1px solid #262a34;background:#0e1116;color:#e7eaf0}
+button{background:#5b8cff;border-color:#5b8cff;color:#06101f;font-weight:600;cursor:pointer}
+p{margin:0;color:#8b93a3;font-size:12px}.err{color:#ff8f8f;font-size:12px}</style>
+<form method="post" action="/login">
+  <p>Sign in to webdeck</p>
+  __ERROR__
+  <input name="name" placeholder="your name" autocomplete="username" autofocus>
+  <input name="password" type="password" placeholder="password" autocomplete="current-password">
+  <input type="hidden" name="next" value="__NEXT__">
+  <button style="font:inherit;font-size:13px">Sign in</button>
+</form></html><script>history.replaceState(null,"","/login")</script>"""
+
 
 def cookie_token(headers) -> str:
     for part in (headers.get("cookie") or "").split(";"):
@@ -166,7 +187,43 @@ class App:
         addr = (conn.addr or ("", 0))[0]
         return addr in ("127.0.0.1", "::1", "localhost")
 
+    # -- who is asking ---------------------------------------------------
+    def account_of(self, who):
+        return None if who in (None, "", "owner") else self.runtime.account(who)
+
+    def is_admin(self, who):
+        if who in (None, "", "owner"):
+            return True
+        return bool((self.account_of(who) or {}).get("admin"))
+
+    def may_use(self, who, deck_path):
+        if who in (None, "", "owner"):
+            return True
+        return self.runtime.may_use(self.account_of(who), deck_path)
+
+    def deck_path(self, deck_id):
+        for deck in self.runtime.config.get("decks") or []:
+            if deck.get("id") == deck_id:
+                return deck.get("path")
+        return None
+
+    def session_cookie(self, headers):
+        """The signed session cookie, if the user in it still exists."""
+        for part in (headers.get("cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "wd_user":
+                who = accounts.read_session(self.runtime.auth_secret(), value)
+                return who if who and self.runtime.account(who) else ""
+        return ""
+
+    def login_cookie(self, name):
+        value = accounts.sign_session(self.runtime.auth_secret(), name)
+        return (f"wd_user={value}; Path=/; Max-Age={accounts.SESSION_DAYS * 86400}; "
+                "SameSite=Lax; HttpOnly")
+
     def ws_authorised(self, conn) -> bool:
+        if self.session_cookie(conn.meta.get("headers") or {}):
+            return True
         if not self.token:
             return True
         if self._is_loopback(conn):
@@ -407,6 +464,24 @@ class App:
                         pass
                 return True
 
+            def _do_login(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(length).decode("utf-8", "replace") if length else ""
+                form = {k: v[0] for k, v in
+                        urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
+                name = form.get("name") or form.get("username") or ""
+                user = app.runtime.check_login(name, form.get("password") or "")
+                if not user:
+                    return self._ask_to_sign_in("that name and password don't match")
+                nxt = form.get("next") or "/"
+                if not nxt.startswith("/"):
+                    nxt = "/"
+                self.send_response(302)
+                self.send_header("Location", nxt)
+                self.send_header("Set-Cookie", app.login_cookie(user["name"]))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
             def _body(self):
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length) if length else b"{}"
@@ -415,24 +490,67 @@ class App:
                 except json.JSONDecodeError:
                     return {}
 
+            def _headers_lower(self):
+                return {k.lower(): v for k, v in self.headers.items()}
+
+            def _is_local(self):
+                host = (self.client_address or ("",))[0]
+                return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+            def _ask_to_sign_in(self, message=""):
+                parsed = urllib.parse.urlparse(self.path)
+                query = urllib.parse.parse_qs(parsed.query)
+                next_url = parsed.path or "/"
+                if query:
+                    next_url += "?" + urllib.parse.urlencode(
+                        {k: v[0] for k, v in query.items() if k != "t"})
+                if app.runtime.has_accounts():
+                    page = (LOGIN_USERS
+                            .replace("__ERROR__", f'<p class="err">{message}</p>' if message else "")
+                            .replace("__NEXT__", html_escape(next_url)))
+                else:
+                    page = LOGIN_PAGE
+                body = page.encode()
+                self.send_response(401)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return False
+
             def _auth(self):
-                if not app.token:
+                """Decide who is asking and remember it on the handler.
+
+                ``self.who`` is "owner" for the Mac itself (loopback), for the
+                access token, and when there are no accounts at all; otherwise
+                it's the username from the signed session cookie.
+                """
+                self.who = ""
+                headers = self._headers_lower()
+                # the cookie wins: pages that cache-bust with a query param used to
+                # get 401s here because their 't' was taken for a bad token
+                if app.token and cookie_token(headers) == app.token:
+                    self.who = "owner"
+                    return True
+                signed_in = app.session_cookie(headers)
+                if signed_in:
+                    self.who = signed_in
+                    return True
+                if self._is_local() and not app.token:
+                    # a loopback-only server has nothing to protect: plugin
+                    # processes and the Mac's own pages never log in. Once a
+                    # token is set the server is on the LAN, and everyone signs in.
+                    self.who = "owner"
+                    return True
+                if not app.token and not app.runtime.has_accounts():
+                    self.who = "owner"
                     return True
                 parsed = urllib.parse.urlparse(self.path)
                 query = urllib.parse.parse_qs(parsed.query)
-                # the cookie wins: pages that cache-bust with a query param used to
-                # get 401s here because their 't' was taken for a bad token
-                if cookie_token({k.lower(): v for k, v in self.headers.items()}) == app.token:
-                    return True
                 supplied = query.get("t", [""])[0]
-                if supplied != app.token:
-                    body = LOGIN_PAGE.encode()
-                    self.send_response(401)
-                    self.send_header("Content-Type", "text/html; charset=utf-8")
-                    self.send_header("Content-Length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
-                    return False
+                if not app.token or supplied != app.token:
+                    return self._ask_to_sign_in()
+                self.who = "owner"
                 if query.get("t"):
                     target = parsed.path or "/"
                     rest = parsed.query.replace("t=" + app.token, "").strip("&")
@@ -447,16 +565,68 @@ class App:
                     return False
                 return True
 
+            ADMIN_GET = ("/config", "/api/settings", "/api/actions", "/api/plugins",
+                         "/api/users", "/api/clipboard")
+            ADMIN_PREFIX = ("/api/settings", "/api/import", "/api/plugin-asset",
+                            "/pi/", "/api/deck/create")
+
+            def _forbid(self, what="that"):
+                body = (f"<!DOCTYPE html><meta charset=utf-8><body style='font:14px "
+                        f"system-ui;background:#0b0c10;color:#e7eaf0;display:grid;"
+                        f"place-items:center;height:100vh'>"
+                        f"<div><h2>Not for this account</h2><p>You're signed in as "
+                        f"<b>{html_escape(self.who)}</b>, which can't open {html_escape(what)}."
+                        f"</p><p><a style='color:#5b8cff' href='/'>all your decks</a></p>"
+                        f"</div>").encode()
+                return self._send(403, body, "text/html; charset=utf-8")
+
             # -- GET ---------------------------------------------------
             def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                bare = urllib.parse.unquote(parsed.path)
+                query = urllib.parse.parse_qs(parsed.query)
+                if bare == "/logout":
+                    self.send_response(302)
+                    self.send_header("Location", "/login")
+                    self.send_header("Set-Cookie",
+                                     "wd_user=; Path=/; Max-Age=0; SameSite=Lax")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if bare == "/login" and app.runtime.has_accounts():
+                    signed = app.session_cookie(self._headers_lower())
+                    if signed:
+                        self.send_response(302)
+                        self.send_header("Location", query.get("next", ["/"])[0] or "/")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    return self._ask_to_sign_in()
                 if not self._auth():
                     return
-                parsed = urllib.parse.urlparse(self.path)
-                path = urllib.parse.unquote(parsed.path)
-                query = urllib.parse.parse_qs(parsed.query)
+                path = bare
+                if not app.is_admin(self.who) and (
+                        path in self.ADMIN_GET
+                        or path.startswith(self.ADMIN_PREFIX)):
+                    return self._forbid("the configurator")
 
                 if path == "/api/decks":
-                    return self._json(app.runtime.decks_summary())
+                    decks = app.runtime.decks_summary()
+                    if not app.is_admin(self.who):
+                        decks = [d for d in decks
+                                 if app.may_use(self.who, d.get("path"))]
+                    return self._json(decks)
+                if path == "/api/users":
+                    return self._json({"users": app.runtime.account_list(),
+                                       "decks": app.runtime.deck_paths(),
+                                       "on": app.runtime.has_accounts()})
+                if path == "/api/whoami":
+                    user = app.account_of(self.who) or {}
+                    return self._json({
+                        "who": self.who or "owner",
+                        "owner": app.is_admin(self.who),
+                        "accounts": app.runtime.has_accounts(),
+                        "decks": user.get("decks") or ["*"]})
                 if path == "/api/clipboard":
                     return self._json(app.runtime.clipboard_info())
                 if path == "/api/views":
@@ -529,6 +699,8 @@ class App:
                     return self._json(app.runtime.obs_options(source, target))
                 if path.startswith("/api/deck/"):
                     deck_id = path.split("/")[-1]
+                    if not app.may_use(self.who, app.deck_path(deck_id)):
+                        return self._json({"error": "not your deck"}, 403)
                     return self._json(app.runtime.deck_config(deck_id))
 
                 if path == "/" or path == "/index.html":
@@ -555,6 +727,8 @@ class App:
 
                 deck = app.runtime.deck_by_path(path)
                 if deck:
+                    if not app.may_use(self.who, deck.get("path")):
+                        return self._forbid(f"the deck “{deck.get('name')}”")
                     return self._file(os.path.join(STATIC_DIR, "deck.html"), "text/html")
                 body = ("<!DOCTYPE html><meta charset=utf-8>"
                         "<body style='font:14px system-ui;background:#0b0c10;"
@@ -566,12 +740,37 @@ class App:
                 self._send(404, body, "text/html; charset=utf-8")
 
             # -- POST / DELETE -----------------------------------------
+            POST_ADMIN = ("/api/users", "/api/settings", "/api/import/dump",
+                          "/api/import", "/api/decks", "/api/deck/create")
+
+            def _post_allowed(self, path, body):
+                """Deck-scoped edits need that deck; settings and users are admin."""
+                if app.is_admin(self.who):
+                    return True
+                if path in self.POST_ADMIN or path.startswith("/api/import") \
+                        or path.startswith("/api/users") \
+                        or path.startswith("/api/settings"):
+                    return False
+                deck_id = body.get("deck")
+                if not deck_id and path.startswith("/api/deck/"):
+                    deck_id = path.split("/")[3]
+                if deck_id:
+                    return app.may_use(self.who, app.deck_path(deck_id))
+                return True
+
             def do_POST(self):
+                path = urllib.parse.urlparse(self.path).path
+                if path == "/login":
+                    return self._do_login()
                 if not self._auth():
                     return
-                path = urllib.parse.urlparse(self.path).path
                 body = self._body()
                 rt = app.runtime
+                if app.runtime.has_accounts() and path.startswith("/api/users") \
+                        and not app.is_admin(self.who):
+                    return self._json({"error": "only an owner can manage accounts"}, 403)
+                if not self._post_allowed(path, body):
+                    return self._json({"error": "not your deck"}, 403)
                 try:
                     if path == "/api/decks":
                         deck = rt.create_deck(body.get("name") or "Deck",
@@ -588,6 +787,18 @@ class App:
                         deck_id = path.split("/")[3]
                         rt.add_page(deck_id, body.get("name"))
                         return self._json(rt.deck_config(deck_id))
+                    if path == "/api/users":
+                        if not app.is_admin(self.who):
+                            return self._json({"error": "only an owner can add people"}, 403)
+                        user = rt.set_account(body.get("name"),
+                                              password=body.get("password") or None,
+                                              decks=body.get("decks"),
+                                              admin=body.get("admin"))
+                        return self._json(user)
+                    if path == "/api/users/delete":
+                        if not app.is_admin(self.who):
+                            return self._json({"error": "only an owner can remove people"}, 403)
+                        return self._json({"removed": rt.remove_account(body.get("name"))})
                     if path == "/api/key":
                         inst = rt.set_key(body.get("deck"), body.get("page", 0),
                                           body.get("path") or [], body.get("index"),
@@ -691,6 +902,8 @@ class App:
             def do_DELETE(self):
                 if not self._auth():
                     return
+                if not app.is_admin(self.who):
+                    return self._json({"error": "only an owner can delete a deck"}, 403)
                 parsed = urllib.parse.urlparse(self.path)
                 query = urllib.parse.parse_qs(parsed.query)
                 path = parsed.path

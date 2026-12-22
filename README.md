@@ -70,6 +70,41 @@ python3 -m webdeck decks
 # Streaming Demo  /streaming-demo 5x3  2 page(s)  11 keys   (id 89e63d8d)
 ```
 
+## Several people, one server
+
+A deck usually has more than one pair of hands: one person runs slides, another
+pans a camera. Accounts let each of them sign in with their own password and see
+only the decks they're allowed — the camera operator's phone never shows the
+lyrics deck.
+
+```bash
+python3 -m webdeck users                       # who exists
+python3 -m webdeck users add booth --decks main,streaming
+python3 -m webdeck users add media --decks main --password …
+python3 -m webdeck users add jace --admin      # owner: every deck + settings
+python3 -m webdeck users remove booth
+```
+
+The same thing is in the configurator: **Users** in the top bar. Passwords are
+stored as PBKDF2-SHA256 (120k rounds, per-user salt) and never shown again — a
+blank field keeps the old one. Sign-in sets a 30-day cookie signed with a secret
+generated once into the config; removing an account ends their session
+immediately.
+
+What each account gets:
+
+| | owner (you, the token) | guest account |
+| --- | --- | --- |
+| decks in the picker | all | only theirs |
+| open someone else's deck | yes | **403** |
+| press keys / edit keys | yes | only on their decks |
+| configurator, settings, imports | yes | **403** |
+| camera wall (`/views`) | yes | yes (it's a view, not a control) |
+
+`--host 127.0.0.1` servers stay wide open on loopback — there's nothing to
+protect and plugin processes must keep working. As soon as you bind `0.0.0.0`
+(which sets `WEBDECK_TOKEN`), everyone signs in: the token, or an account.
+
 ## Icons
 
 Keys draw a glyph from the **Material Design Icons** font that ships with the

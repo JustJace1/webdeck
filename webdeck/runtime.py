@@ -30,6 +30,7 @@ import time
 import uuid
 
 from . import actions, icons, plugins
+from . import users as accounts
 
 DEFAULT_GRID = {"cols": 5, "rows": 3}
 RESERVED_PATHS = {"", "api", "config", "pi", "static", "plugin-asset", "docs",
@@ -134,6 +135,22 @@ class Runtime:
         obs.setdefault("password", "")
         self._normalise_ptz(settings)
         self._normalise_views(settings)
+        auth = self.config.setdefault("auth", {})
+        if not isinstance(auth, dict):
+            auth = self.config["auth"] = {}
+        auth.setdefault("secret", "")
+        kept = []
+        for user in auth.get("users") or []:
+            if not isinstance(user, dict):
+                continue
+            name = accounts.clean_name(user.get("name"))
+            if not name or any(u["name"] == name for u in kept):
+                continue          # no blanks, no duplicates
+            kept.append({"name": name, "salt": str(user.get("salt") or ""),
+                         "hash": str(user.get("hash") or ""),
+                         "decks": accounts.clean_decks(user.get("decks")),
+                         "admin": bool(user.get("admin"))})
+        auth["users"] = kept
         decks = self.config.setdefault("decks", [])
         if not decks:
             self.config["decks"] = self._default_config()["decks"]
@@ -199,6 +216,92 @@ class Runtime:
             os.replace(tmp, self.path)
         except OSError as exc:
             print(f"[webdeck] could not save config: {exc}", file=sys.stderr)
+
+    # ------------------------------------------------------------------
+    # accounts (several people, one server)
+    # ------------------------------------------------------------------
+    def _auth(self):
+        return self.config.setdefault("auth", {"secret": "", "users": []})
+
+    def has_accounts(self):
+        return bool(self._auth().get("users"))
+
+    def account_list(self):
+        """Masked — a hash never leaves the server."""
+        with self.lock:
+            return [accounts.public(u) for u in self._auth().get("users") or []]
+
+    def account(self, name):
+        want = accounts.clean_name(name)
+        for user in self._auth().get("users") or []:
+            if user.get("name") == want:
+                return user
+        return None
+
+    def auth_secret(self):
+        with self.lock:
+            secret = self._auth().get("secret") or ""
+            if not secret:
+                secret = accounts.secrets.token_hex(32)
+                self._auth()["secret"] = secret
+                self.save()
+            return secret
+
+    def deck_paths(self):
+        with self.lock:
+            return [d.get("path") for d in self.config.get("decks") or []]
+
+    def set_account(self, name, password=None, decks=None, admin=None):
+        """Create a user, or change one. A blank password keeps the old hash."""
+        slug = accounts.clean_name(name)
+        if not slug:
+            raise ValueError("a user needs a name (letters, numbers, . _ -)")
+        with self.lock:
+            user = self.account(slug)
+            if user is None:
+                user = {"name": slug, "salt": "", "hash": "", "decks": [],
+                        "admin": False}
+                self._auth()["users"].append(user)
+            if password:
+                user["salt"], user["hash"] = accounts.hash_password(password)
+            if decks is not None:
+                user["decks"] = accounts.clean_decks(decks)
+            if admin is not None:
+                user["admin"] = bool(admin)
+            if not user["decks"]:
+                user["decks"] = ["*"] if user["admin"] else []
+            self.save()
+        self.notify()
+        return accounts.public(user)
+
+    def remove_account(self, name):
+        slug = accounts.clean_name(name)
+        with self.lock:
+            keep = [u for u in self._auth().get("users") or []
+                    if u.get("name") != slug]
+            removed = len(keep) != len(self._auth().get("users") or [])
+            self._auth()["users"] = keep
+            if removed:
+                self.save()
+        if removed:
+            self.notify()
+        return removed
+
+    def check_login(self, name, password):
+        """-> the account dict, or None. Timing is deliberately uninformative."""
+        user = self.account(name)
+        if not accounts.check_password(user, password):
+            return None
+        return user
+
+    def may_use(self, user, deck_path):
+        """Owner (None) sees everything; a user only their decks."""
+        if user is None:
+            return True
+        if user.get("admin"):
+            return True
+        allowed = user.get("decks") or []
+        return "*" in allowed or deck_path in allowed
 
     # ------------------------------------------------------------------
     # global settings (OBS connection etc.)
