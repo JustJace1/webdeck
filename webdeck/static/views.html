@@ -41,6 +41,21 @@
     font: 400 10.5px/1.35 var(--mono); color: #d97b72;
     word-break: break-word;
   }
+  /* clock tile */
+  .tile.clock-tile { background: #0b0b0e; }
+  .clock {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px;
+  }
+  .clock-time {
+    font: 400 1em/1 var(--mono); letter-spacing: .02em; color: #f2f2f6;
+    font-variant-numeric: tabular-nums;
+  }
+  .clock-ampm {
+    font: 500 10px/1 var(--sans); letter-spacing: .18em; color: var(--ink-dim, #8b93a3);
+    text-transform: uppercase; min-height: 10px;
+  }
+
   /* a split tile: two or four pictures in the space of one */
   .tile.split { padding: 0; }
   .tile.split .panes {
@@ -114,6 +129,42 @@ function tileEl(tile, index) {
   label.innerHTML = `<span class="dot"></span><span>${esc(tile.label || auto)}</span>`;
   el.appendChild(img);
   el.appendChild(label);
+
+  // a clock tile needs no server at all — just the browser's own time
+  if (tile.kind === 'clock') {
+    const hour24 = tile.format === '24';
+    const box = document.createElement('div');
+    box.className = 'clock';
+    const big = document.createElement('div');
+    big.className = 'clock-time';
+    const sub = document.createElement('div');
+    sub.className = 'clock-ampm';
+    box.appendChild(big);
+    box.appendChild(sub);
+    el.appendChild(box);
+    el.classList.add('clock-tile', 'live');
+
+    const paint = () => {
+      const now = new Date();
+      let h = now.getHours();
+      let suffix = '';
+      if (!hour24) {
+        suffix = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+      }
+      const pad = (v) => String(v).padStart(2, '0');
+      big.textContent = `${hour24 ? pad(h) : h}:${pad(now.getMinutes())}:`
+        + `${pad(now.getSeconds())}`;
+      sub.textContent = suffix;
+      // size the digits to the tile so it reads from across the booth
+      const w = el.clientWidth || 200;
+      big.style.fontSize = `${Math.max(20, Math.min(w * 0.19, 76))}px`;
+    };
+    paint();
+    const tick = setInterval(paint, 500);
+    window.addEventListener('pagehide', () => clearInterval(tick));
+    return el;
+  }
 
   // a deck tile puts a whole deck (or one page of it) inside the wall
   if (tile.kind === 'deck') {

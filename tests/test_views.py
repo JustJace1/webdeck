@@ -441,6 +441,23 @@ class TestStreams(unittest.TestCase):
         finally:
             self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
+    def test_clock_tiles_keep_their_format(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "12", "kind": "clock"},
+                {"label": "24", "kind": "clock", "format": "24"},
+                {"label": "odd", "kind": "clock", "format": "sundial"},
+            ]}})
+            tiles = self.app.runtime.view_tiles()
+            self.assertEqual([t["kind"] for t in tiles], ["clock"] * 3)
+            self.assertEqual([t["format"] for t in tiles], ["12", "24", "12"])
+            # a clock is drawn in the browser, so there's no still to fetch
+            with self.assertRaises(ValueError):
+                self.app.runtime.view_frame(0)
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
     def test_a_tile_can_hold_two_panes(self):
         original = self.app.runtime.view_tiles()
         fake = FakeHTTPCamera()

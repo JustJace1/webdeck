@@ -269,7 +269,7 @@ class Runtime:
         kind = str(raw.get("kind") or "obs").strip().lower()
         kinds = {"obs": "obs", "ptz": "ptz", "mjpeg": "mjpeg", "rtsp": "rtsp",
                  "program": "program", "live": "program", "obs-live": "program",
-                 "obs_live": "program", "deck": "deck"}
+                 "obs_live": "program", "deck": "deck", "clock": "clock"}
         tile["kind"] = kinds.get(kind, "obs")
         tile["target"] = str(raw.get("target") or "").strip()
         # how many grid cells a tile occupies — lets a program preview be wide
@@ -279,6 +279,8 @@ class Runtime:
                 tile[field] = max(low, min(int(raw.get(field) or 1), high))
             except (TypeError, ValueError):
                 tile[field] = 1
+        # clock tiles: 12-hour by default, 24-hour if asked
+        tile["format"] = "24" if str(raw.get("format") or "").strip() == "24" else "12"
         # a split tile holds two (or four) pictures in the space of one cell
         panes = raw.get("panes")
         if isinstance(panes, list) and len(panes) > 1:
@@ -401,6 +403,8 @@ class Runtime:
 
         if tile.get("kind") == "deck":
             raise ValueError("deck tiles show the deck itself, not a still")
+        if tile.get("kind") == "clock":
+            raise ValueError("clock tiles are drawn in the browser")
         if tile.get("kind") == "program":
             from . import obs as obs_mod
             cfg = self.obs_settings()

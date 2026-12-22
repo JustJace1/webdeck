@@ -44,17 +44,42 @@
   }
   .step .mini:hover { color: var(--ink); background: var(--surface-3); }
   .picker-search input { font: 400 13px/1.4 var(--sans); }
-  /* camera preview tiles */
-  .tiles { display: flex; flex-direction: column; gap: 8px; }
-  .tile-row {
-    display: flex; gap: 7px; align-items: center;
+  /* camera preview tiles — one card each, captioned fields, room to breathe */
+  .tiles { display: flex; flex-direction: column; gap: 14px; }
+  .tile-card {
     border: 1px solid var(--line); border-radius: var(--r-2);
-    background: var(--surface-2); padding: 8px 9px;
+    background: var(--surface-2); padding: 12px 14px 10px;
+    display: flex; flex-direction: column; gap: 10px;
   }
-  .tile-row .n {
-    font: 500 10px/1 var(--sans); letter-spacing: .1em; color: var(--ink-faint);
-    width: 22px; flex: none; text-transform: uppercase;
+  .tile-head { display: flex; align-items: flex-end; gap: 12px; padding-bottom: 2px; }
+  .tile-head .n {
+    font: 600 11px/1 var(--mono); color: var(--ink-faint);
+    border: 1px solid var(--line); border-radius: 8px;
+    padding: 7px 9px; flex: none;
   }
+  .tile-body { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+  .fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .fld > span {
+    font: 500 10.5px/1 var(--sans); letter-spacing: .11em;
+    text-transform: uppercase; color: var(--ink-mute);
+  }
+  .fld.grow { flex: 1 1 190px; }
+  .fld.sz { flex: none; }
+  .fld .pair { display: flex; align-items: center; gap: 6px; }
+  .fld .x { color: var(--ink-faint); font-size: 12px; }
+  .tile-card input, .tile-card select { width: 100%; font-size: 13px; padding: 8px 10px; }
+  .tile-card input[type=number] { width: 52px; text-align: center; }
+  .tile-card .tile-test { align-self: flex-end; height: 32px; }
+  .tile-card .panes {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 0 2px 12px; border-left: 2px solid var(--line);
+    margin-left: 6px;
+  }
+  .pane-row { display: flex; align-items: flex-end; gap: 10px; }
+  .pane-row .n {
+    font: 500 10px/1 var(--mono); color: var(--ink-faint); padding-bottom: 8px;
+  }
+  .pane-row input, .pane-row select { flex: 1 1 120px; min-width: 0; }
   .tile-row input { flex: 1.1; font-size: 12px; padding: 6px 8px; min-width: 0; }
   .tile-row select { flex: 1; font: 400 12px/1.3 var(--sans); padding: 6px 8px; min-width: 0; }
   /* PTZ camera list */
@@ -924,23 +949,32 @@ $('#views-settings').onclick = async () => {
     const kind = pane.kind || 'ptz';
     const typed = kind === 'mjpeg' || kind === 'rtsp';
     return `
-      <div class="tile-row pane-row" data-pane="${p}">
+      <div class="pane-row" data-pane="${p}">
         <span class="n">${p + 1}</span>
-        <input type="text" id="pane-label-${n}-${p}" value="${esc(pane.label || '')}"
-               placeholder="label">
-        <select id="pane-kind-${n}-${p}">
-          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
-          <option value="program"${kind === 'program' ? ' selected' : ''}>OBS live</option>
-          <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
-          <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG</option>
-          <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP</option>
-        </select>
-        <select id="pane-target-${n}-${p}" ${typed ? 'style="display:none"' : ''}>
-          ${paneOptions(kind, pane.target).map(o => `<option value="${esc(o.value)}"${String(pane.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('') || '<option value="">—</option>'}
-        </select>
-        <input type="text" id="pane-url-${n}-${p}" value="${typed ? esc(pane.target || '') : ''}"
-               placeholder="${kind === 'rtsp' ? 'rtsp://…' : 'http://…/video.mjpg'}"
-               ${typed ? '' : 'style="display:none"'}>
+        <label class="fld grow"><span>Label</span>
+          <input type="text" id="pane-label-${n}-${p}" value="${esc(pane.label || '')}"
+                 placeholder="optional">
+        </label>
+        <label class="fld"><span>Shows</span>
+          <select id="pane-kind-${n}-${p}">
+            <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
+            <option value="program"${kind === 'program' ? ' selected' : ''}>OBS live</option>
+            <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
+            <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG</option>
+            <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP</option>
+          </select>
+        </label>
+        <label class="fld grow" ${typed ? 'style="display:none"' : ''} id="pane-target-fld-${n}-${p}">
+          <span>Source</span>
+          <select id="pane-target-${n}-${p}">
+            ${paneOptions(kind, pane.target).map(o => `<option value="${esc(o.value)}"${String(pane.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('') || '<option value="">—</option>'}
+          </select>
+        </label>
+        <label class="fld grow" ${typed ? '' : 'style="display:none"'} id="pane-url-fld-${n}-${p}">
+          <span>URL</span>
+          <input type="text" id="pane-url-${n}-${p}" value="${typed ? esc(pane.target || '') : ''}"
+                 placeholder="${kind === 'rtsp' ? 'rtsp://…' : 'http://…/video.mjpg'}">
+        </label>
       </div>`;
   };
 
@@ -951,8 +985,8 @@ $('#views-settings').onclick = async () => {
     kindBox.onchange = () => {
       const kind = kindBox.value;
       const typed = kind === 'mjpeg' || kind === 'rtsp';
-      $(`#pane-target-${n}-${p}`).style.display = typed ? 'none' : '';
-      $(`#pane-url-${n}-${p}`).style.display = typed ? '' : 'none';
+      $(`#pane-target-fld-${n}-${p}`).style.display = typed ? 'none' : '';
+      $(`#pane-url-fld-${n}-${p}`).style.display = typed ? '' : 'none';
       $(`#pane-target-${n}-${p}`).innerHTML = paneOptions(kind)
         .map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')
         || '<option value="">—</option>';
@@ -967,44 +1001,76 @@ $('#views-settings').onclick = async () => {
     const panes = Array.isArray(tile.panes) ? tile.panes : [];
     const splitMode = panes.length > 1 ? (tile.split === 'down' ? 'down' : 'across')
                                        : (panes.length === 4 ? '4' : '');
+    const typed = kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp';
+    const picked = kind === 'obs' || kind === 'ptz';
     rows.push(`
-      <div class="tile-row" data-tile="${n}">
-        <span class="n">${n + 1}</span>
-        <input type="text" id="tile-label-${n}" value="${esc(tile.label || '')}" placeholder="label">
-        <input type="number" id="tile-cols-${n}" min="1" max="4" step="1"
-               value="${tile.cols || 1}" style="width:50px" title="width in cells">
-        <span class="meta" style="align-self:center">×</span>
-        <input type="number" id="tile-rows-${n}" min="1" max="3" step="1"
-               value="${tile.rows || 1}" style="width:50px" title="height in cells">
-        <select id="tile-split-${n}" title="split this cell into two pictures">
-          <option value=""${!splitMode ? ' selected' : ''}>one picture</option>
-          <option value="across"${splitMode === 'across' ? ' selected' : ''}>2 side by side</option>
-          <option value="down"${splitMode === 'down' ? ' selected' : ''}>2 stacked</option>
-          <option value="4"${splitMode === '4' ? ' selected' : ''}>4 (2×2)</option>
-        </select>
-        <select id="tile-kind-${n}">
-          <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
-          <option value="program"${kind === 'program' ? ' selected' : ''}>OBS: current scene (live)</option>
-          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera (still)</option>
-          <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG stream</option>
-          <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP stream</option>
-          <option value="deck"${kind === 'deck' ? ' selected' : ''}>Deck (controls)</option>
-        </select>
-        <select id="tile-target-${n}" ${kind === 'obs' || kind === 'ptz' ? '' : 'style="display:none"'}>
-          <option value="">—</option>
-          ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
-        </select>
-        <input type="text" id="tile-url-${n}" value="${kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp' ? esc(tile.target || '') : ''}"
-               placeholder="${kind === 'deck' ? '/main (or /main?page=2)'
-                             : kind === 'rtsp' ? 'rtsp://user:pass@192.168.1.185/stream1'
-                             : 'http://192.168.1.185/mjpg/video.mjpg'}"
-               ${kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp' ? '' : 'style="display:none"'}">
-        <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
-      </div>
-      <div class="cam-out" id="tile-out-${n}"></div>
-      <div class="panes" id="tile-panes-${n}" ${splitMode ? '' : 'style="display:none"'}>
-        ${[0, 1, 2, 3].slice(0, splitMode === '4' ? 4 : 2)
-          .map(p => paneHtml(n, p, panes[p] || {})).join('')}
+      <div class="tile-card" data-tile="${n}">
+        <div class="tile-head">
+          <span class="n">${n + 1}</span>
+          <label class="fld grow"><span>Label</span>
+            <input type="text" id="tile-label-${n}" value="${esc(tile.label || '')}"
+                   placeholder="optional — shown on the picture">
+          </label>
+          <label class="fld sz"><span>W × H</span>
+            <span class="pair">
+              <input type="number" id="tile-cols-${n}" min="1" max="4" step="1"
+                     value="${tile.cols || 1}" title="width in cells">
+              <span class="x">×</span>
+              <input type="number" id="tile-rows-${n}" min="1" max="3" step="1"
+                     value="${tile.rows || 1}" title="height in cells">
+            </span>
+          </label>
+        </div>
+
+        <div class="tile-body">
+          <label class="fld"><span>Shows</span>
+            <select id="tile-kind-${n}">
+              <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
+              <option value="program"${kind === 'program' ? ' selected' : ''}>OBS: current scene</option>
+              <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
+              <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG stream</option>
+              <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP stream</option>
+              <option value="deck"${kind === 'deck' ? ' selected' : ''}>Deck (controls)</option>
+              <option value="clock"${kind === 'clock' ? ' selected' : ''}>Clock</option>
+            </select>
+          </label>
+          <label class="fld grow" id="tile-target-fld-${n}" ${picked ? '' : 'style="display:none"'}>
+            <span>Source</span>
+            <select id="tile-target-${n}">
+              <option value="">—</option>
+              ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="fld grow" id="tile-url-fld-${n}" ${typed ? '' : 'style="display:none"'}>
+            <span>${kind === 'deck' ? 'Deck path' : 'URL'}</span>
+            <input type="text" id="tile-url-${n}" value="${typed ? esc(tile.target || '') : ''}"
+                   placeholder="${kind === 'deck' ? '/main (or /main?page=2)'
+                                 : kind === 'rtsp' ? 'rtsp://user:pass@192.168.1.185/stream1'
+                                 : 'http://192.168.1.185/mjpg/video.mjpg'}">
+          </label>
+          <label class="fld" id="tile-clock-fld-${n}" ${kind === 'clock' ? '' : 'style="display:none"'}>
+            <span>Format</span>
+            <select id="tile-clock-${n}">
+              <option value="12"${(tile.format || '12') !== '24' ? ' selected' : ''}>12-hour</option>
+              <option value="24"${tile.format === '24' ? ' selected' : ''}>24-hour</option>
+            </select>
+          </label>
+          <label class="fld">
+            <span>Split</span>
+            <select id="tile-split-${n}" title="put a second picture in the same square">
+              <option value=""${!splitMode ? ' selected' : ''}>one picture</option>
+              <option value="across"${splitMode === 'across' ? ' selected' : ''}>2 side by side</option>
+              <option value="down"${splitMode === 'down' ? ' selected' : ''}>2 stacked</option>
+              <option value="4"${splitMode === '4' ? ' selected' : ''}>4 (2×2)</option>
+            </select>
+          </label>
+          <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
+        </div>
+        <div class="cam-out" id="tile-out-${n}"></div>
+        <div class="panes" id="tile-panes-${n}" ${splitMode ? '' : 'style="display:none"'}>
+          ${[0, 1, 2, 3].slice(0, splitMode === '4' ? 4 : 2)
+            .map(p => paneHtml(n, p, panes[p] || {})).join('')}
+        </div>
       </div>`);
   }
 
@@ -1064,7 +1130,7 @@ $('#views-settings').onclick = async () => {
         : (($(`#tile-target-${n}`) || {}).value || '');
       const split = ($(`#tile-split-${n}`) || {}).value || '';
       // a program tile follows whatever OBS is live, so it needs no target
-      if (!target && kind !== 'program' && !split) continue;
+      if (!target && kind !== 'program' && kind !== 'clock' && !split) continue;
       const entry = {
         label: ($(`#tile-label-${n}`) || {}).value || '',
         kind,
@@ -1072,6 +1138,9 @@ $('#views-settings').onclick = async () => {
         cols: Number(($(`#tile-cols-${n}`) || {}).value) || 1,
         rows: Number(($(`#tile-rows-${n}`) || {}).value) || 1,
       };
+      if (kind === 'clock') {
+        entry.format = (($(`#tile-clock-${n}`) || {}).value) === '24' ? '24' : '12';
+      }
       if (split) {
         const count = split === '4' ? 4 : 2;
         entry.split = split === 'down' ? 'down' : 'across';
@@ -1168,8 +1237,9 @@ $('#views-settings').onclick = async () => {
       const urlBox = $(`#tile-url-${n}`);
       const typed = kind === 'mjpeg' || kind === 'rtsp' || kind === 'deck';
       const picked = kind === 'obs' || kind === 'ptz';
-      sel.style.display = picked ? '' : 'none';
-      urlBox.style.display = typed ? '' : 'none';
+      $(`#tile-target-fld-${n}`).style.display = picked ? '' : 'none';
+      $(`#tile-url-fld-${n}`).style.display = typed ? '' : 'none';
+      $(`#tile-clock-fld-${n}`).style.display = kind === 'clock' ? '' : 'none';
       urlBox.placeholder = kind === 'rtsp'
         ? 'rtsp://user:pass@192.168.1.185/stream1'
         : kind === 'deck' ? '/main (or /main?page=2)'
