@@ -267,14 +267,17 @@ class Runtime:
             return tile
         tile["label"] = str(raw.get("label") or "").strip()[:24]
         kind = str(raw.get("kind") or "obs").strip().lower()
-        tile["kind"] = kind if kind in ("obs", "ptz", "mjpeg", "rtsp") else "obs"
+        kinds = {"obs": "obs", "ptz": "ptz", "mjpeg": "mjpeg", "rtsp": "rtsp",
+                 "program": "program", "live": "program", "obs-live": "program",
+                 "obs_live": "program", "deck": "deck"}
+        tile["kind"] = kinds.get(kind, "obs")
         tile["target"] = str(raw.get("target") or "").strip()
         # a URL can only be a stream, whatever kind it was saved as — this is how
         # an rtsp:// address ended up being sent to OBS as a source name
         lowered = tile["target"].lower()
-        if lowered.startswith("rtsp://"):
+        if tile["kind"] in ("obs", "program") and lowered.startswith("rtsp://"):
             tile["kind"] = "rtsp"
-        elif lowered.startswith(("http://", "https://")):
+        elif tile["kind"] in ("obs", "program") and lowered.startswith(("http://", "https://")):
             tile["kind"] = "mjpeg"
         return tile
 
@@ -346,15 +349,25 @@ class Runtime:
             raise KeyError("no such preview tile")
         tile = tiles[int(index)]
         target = (tile.get("target") or "").strip()
-        if not target:
+        # a program tile follows whatever OBS is live, so it needs no target
+        if not target and tile.get("kind") != "program":
             raise ValueError("that tile has no source yet")
 
         cache_key = (int(index), int(width))
         cached = self._view_cache.get(cache_key)
-        if cached and time.time() - cached[0] < 1.5:
+        fresh_for = 0.6 if tile.get("kind") == "program" else 1.5
+        if cached and time.time() - cached[0] < fresh_for:
             return cached[1]
 
-        if tile.get("kind") == "ptz":
+        if tile.get("kind") == "deck":
+            raise ValueError("deck tiles show the deck itself, not a still")
+        if tile.get("kind") == "program":
+            from . import obs as obs_mod
+            cfg = self.obs_settings()
+            data = obs_mod.program_screenshot(
+                cfg.get("host") or "127.0.0.1", int(cfg.get("port") or 4455),
+                cfg.get("password") or "", width=int(width))
+        elif tile.get("kind") == "ptz":
             from . import ptz as ptz_mod
             settings = self.ptz_camera(int(target))
             if not (settings.get("host") or "").strip():

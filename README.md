@@ -181,6 +181,12 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
 - **MJPEG stream** — a camera URL like `http://192.168.1.185/mjpg/video.mjpg`.
   Real video: browsers play `multipart/x-mixed-replace` natively, so this is
   proxied straight through with no transcoding.
+- **OBS: current scene (live)** — no target needed; it screenshots whatever OBS is
+  live right now, so the wall follows scene changes on its own.
+- **Deck (controls)** — the target is a deck path (`/main`, or `/main?page=2`). The
+  wall embeds that deck, chrome-less, so one page is both the eyes and the hands:
+  press keys to switch scenes, mute, move cameras, and watch it happen in the
+  previews next to it.
 - **RTSP stream** — an `rtsp://…` URL. Check one first with
   `python3 -m webdeck stream rtsp://192.168.1.185/1` — it prints the codec and
   resolution, or the reason it got nothing. Browsers can't play RTSP, so the server

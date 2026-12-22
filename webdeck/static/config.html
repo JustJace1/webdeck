@@ -921,17 +921,21 @@ $('#views-settings').onclick = async () => {
         <input type="text" id="tile-label-${n}" value="${esc(tile.label || '')}" placeholder="label">
         <select id="tile-kind-${n}">
           <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
+          <option value="program"${kind === 'program' ? ' selected' : ''}>OBS: current scene (live)</option>
           <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera (still)</option>
           <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG stream</option>
           <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP stream</option>
+          <option value="deck"${kind === 'deck' ? ' selected' : ''}>Deck (controls)</option>
         </select>
-        <select id="tile-target-${n}" ${kind === 'mjpeg' || kind === 'rtsp' ? 'style="display:none"' : ''}>
+        <select id="tile-target-${n}" ${kind === 'obs' || kind === 'ptz' ? '' : 'style="display:none"'}>
           <option value="">—</option>
           ${opts.map(o => `<option value="${esc(o.value)}"${String(tile.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}
         </select>
-        <input type="text" id="tile-url-${n}" value="${kind === 'mjpeg' || kind === 'rtsp' ? esc(tile.target || '') : ''}"
-               placeholder="${kind === 'rtsp' ? 'rtsp://user:pass@192.168.1.185/stream1' : 'http://192.168.1.185/mjpg/video.mjpg'}"
-               ${kind === 'mjpeg' || kind === 'rtsp' ? '' : 'style="display:none"'}>
+        <input type="text" id="tile-url-${n}" value="${kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp' ? esc(tile.target || '') : ''}"
+               placeholder="${kind === 'deck' ? '/main (or /main?page=2)'
+                             : kind === 'rtsp' ? 'rtsp://user:pass@192.168.1.185/stream1'
+                             : 'http://192.168.1.185/mjpg/video.mjpg'}"
+               ${kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp' ? '' : 'style="display:none"'}">
         <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
       </div>
       <div class="cam-out" id="tile-out-${n}"></div>`);
@@ -982,11 +986,12 @@ $('#views-settings').onclick = async () => {
     const out = [];
     for (let n = 0; n < MAX_TILES; n++) {
       const kind = ($(`#tile-kind-${n}`) || {}).value || 'obs';
-      const live = kind === 'mjpeg' || kind === 'rtsp';
-      const target = live
+      const typed = kind === 'mjpeg' || kind === 'rtsp' || kind === 'deck';
+      const target = typed
         ? (($(`#tile-url-${n}`) || {}).value || '').trim()
         : (($(`#tile-target-${n}`) || {}).value || '');
-      if (!target) continue;
+      // a program tile follows whatever OBS is live, so it needs no target
+      if (!target && kind !== 'program') continue;
       out.push({
         label: ($(`#tile-label-${n}`) || {}).value || '',
         kind,
@@ -1045,13 +1050,15 @@ $('#views-settings').onclick = async () => {
       const kind = ev.target.value;
       const sel = $(`#tile-target-${n}`);
       const urlBox = $(`#tile-url-${n}`);
-      const live = kind === 'mjpeg' || kind === 'rtsp';
-      sel.style.display = live ? 'none' : '';
-      urlBox.style.display = live ? '' : 'none';
+      const typed = kind === 'mjpeg' || kind === 'rtsp' || kind === 'deck';
+      const picked = kind === 'obs' || kind === 'ptz';
+      sel.style.display = picked ? '' : 'none';
+      urlBox.style.display = typed ? '' : 'none';
       urlBox.placeholder = kind === 'rtsp'
         ? 'rtsp://user:pass@192.168.1.185/stream1'
+        : kind === 'deck' ? '/main (or /main?page=2)'
         : 'http://192.168.1.185/mjpg/video.mjpg';
-      if (!live) {
+      if (picked) {
         const current = sel.value;
         sel.innerHTML = '<option value="">—</option>' + optionsFor(kind)
           .map(o => `<option value="${esc(o.value)}"${o.value === current ? ' selected' : ''}>${esc(o.label)}</option>`).join('');

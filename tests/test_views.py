@@ -73,6 +73,41 @@ class TestStills(Base):
         self.assertTrue(data.startswith(JPEG), data[:8])
         self.assertTrue(any("snapshot" in p for p in cam.paths), cam.paths)
 
+    def test_program_preview_follows_the_live_scene(self):
+        fake = FakeOBS(password="", require_auth=False)
+        self.addCleanup(fake.close)
+        fake.scene = "Slides"
+        data = obs.program_screenshot("127.0.0.1", fake.port, "", width=320)
+        self.assertTrue(data.startswith(b"\xff\xd8"))
+        self.assertEqual(fake.screenshot_for, "Slides")
+        # switch what's live and the preview follows without a config change
+        obs.OBSClient("127.0.0.1", fake.port, "").connect().request(
+            "SetCurrentProgramScene", {"sceneName": "Gameplay"})
+        obs.reset_clients() if hasattr(obs, "reset_clients") else None
+        ptz.reset_snapshot_cache()
+        obs.program_screenshot("127.0.0.1", fake.port, "", width=320)
+        self.assertEqual(fake.screenshot_for, "Gameplay")
+
+    def test_program_tile_needs_no_target(self):
+        fake = FakeOBS(password="", require_auth=False)
+        self.addCleanup(fake.close)
+        fake.scene = "Main"
+        rt = Runtime(os.path.join(self.tmp, "p.json"), None)
+        rt.update_global_settings({
+            "obs": {"host": "127.0.0.1", "port": fake.port},
+            "views": {"tiles": [{"label": "live", "kind": "program"}]}})
+        self.assertEqual(rt.view_tiles()[0]["kind"], "program")
+        self.assertTrue(rt.view_frame(0).startswith(b"\xff\xd8"))
+        self.assertEqual(fake.screenshot_for, "Main")
+
+    def test_deck_tile_is_not_polled(self):
+        rt = Runtime(os.path.join(self.tmp, "d.json"), None)
+        rt.update_global_settings({"views": {"tiles": [
+            {"label": "deck", "kind": "deck", "target": "/main"}]}})
+        self.assertEqual(rt.view_tiles()[0]["kind"], "deck")
+        with self.assertRaises(ValueError):
+            rt.view_frame(0)
+
     def test_obs_source_screenshot(self):
         fake = FakeOBS(password="", require_auth=False)
         self.addCleanup(fake.close)

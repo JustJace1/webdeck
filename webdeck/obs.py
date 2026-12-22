@@ -112,6 +112,21 @@ def source_screenshot(host, port, password, source, width=640):
         raise OBSError(f"bad image data: {exc}") from exc
 
 
+def current_scene(host, port, password):
+    """Name of the scene that's live right now (the program output)."""
+    client = client_for(host, port, password)
+    data = client.request("GetCurrentProgramScene", {}) or {}
+    return (data.get("sceneName") or data.get("currentProgramSceneName") or "").strip()
+
+
+def program_screenshot(host, port, password, width=640):
+    """A JPEG of whatever is live — the current program scene, composed."""
+    scene = current_scene(host, port, password)
+    if not scene:
+        raise OBSError("OBS didn't say which scene is live")
+    return source_screenshot(host, port, password, scene, width=width)
+
+
 def list_filters(host, port, password, source=""):
     """Filter names on one source, for the key editor's dropdown."""
     if not source:
