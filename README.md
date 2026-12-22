@@ -175,7 +175,9 @@ Set the tiles in **Cameras** in the configurator — a label plus either:
 - **MJPEG stream** — a camera URL like `http://192.168.1.185/mjpg/video.mjpg`.
   Real video: browsers play `multipart/x-mixed-replace` natively, so this is
   proxied straight through with no transcoding.
-- **RTSP stream** — an `rtsp://…` URL. Browsers can't play RTSP, so the server
+- **RTSP stream** — an `rtsp://…` URL. Check one first with
+  `python3 -m webdeck stream rtsp://192.168.1.185/1` — it prints the codec and
+  resolution, or the reason it got nothing. Browsers can't play RTSP, so the server
   relays it through **ffmpeg** into MJPEG (`ffmpeg` must be installed — `brew
   install ffmpeg`; override the binary with `WEBDECK_FFMPEG` or the
   `settings.views.ffmpeg` config key).

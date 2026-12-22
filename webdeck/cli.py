@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import tempfile
 import platform
 import shutil
 import socket
@@ -312,9 +313,56 @@ def build_parser():
     snap.add_argument("--config", default=None)
     snap.set_defaults(func=cmd_snapshot)
 
+    stream = sub.add_parser("stream",
+                            help="check an rtsp:// URL with ffmpeg (and grab a frame)")
+    stream.add_argument("url")
+    stream.add_argument("--save", default=None, metavar="FILE.jpg",
+                        help="write one frame here")
+    stream.set_defaults(func=cmd_stream)
+
     st = sub.add_parser("selftest", help="run the test suite")
     st.set_defaults(func=cmd_selftest)
     return p
+
+
+def cmd_stream(args):
+    """Probe an RTSP URL with ffmpeg — the same path the preview tiles use."""
+    import shutil as _shutil
+    import subprocess as _sp
+
+    ffmpeg = (os.environ.get("WEBDECK_FFMPEG") or _shutil.which("ffmpeg"))
+    if not ffmpeg:
+        print("ffmpeg not found — install it (brew install ffmpeg) or set WEBDECK_FFMPEG")
+        return 1
+    cmd = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "info"]
+    if args.url.lower().startswith("rtsp://"):
+        cmd += ["-rtsp_transport", "tcp"]
+    cmd += ["-i", args.url, "-frames:v", "1", "-y"]
+    cmd.append(args.save or os.path.join(tempfile.gettempdir(), "webdeck-frame.jpg"))
+    print("· ffmpeg " + " ".join(cmd[5:]))
+    try:
+        proc = _sp.run(cmd, capture_output=True, timeout=25)
+    except _sp.TimeoutExpired:
+        print("timed out after 25 s — the camera never sent a frame "
+              "(wrong path? no video because the stream needs a different "
+              "transport?)")
+        return 1
+    err = proc.stderr.decode("utf-8", "replace")
+    streams = [ln.strip() for ln in err.splitlines()
+               if "Stream #" in ln and "->" not in ln]
+    if streams:
+        print("  video:", streams[0])
+    if proc.returncode == 0 and streams:
+        out = args.save or os.path.join(tempfile.gettempdir(), "webdeck-frame.jpg")
+        size = os.path.getsize(out) if os.path.exists(out) else 0
+        print(f"\nWorks. Wrote {size} bytes to {out}")
+        print("Put this URL on an RTSP stream tile in the configurator.")
+        return 0
+    tail = [ln for ln in err.splitlines() if ln.strip()][-4:]
+    print("\nThat URL gave no video:")
+    for line in tail:
+        print("   ", line)
+    return 1
 
 
 def cmd_snapshot(args):

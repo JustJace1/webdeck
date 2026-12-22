@@ -356,6 +356,24 @@ class TestStreams(unittest.TestCase):
         self.assertIn("multipart/x-mixed-replace", ctype or "")
         self.assertIn(b"\xff\xd8", body, body[:60])
 
+    def test_a_url_target_is_a_stream_whatever_the_kind_says(self):
+        """An rtsp:// target saved as kind 'obs' must never reach OBS."""
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "x", "kind": "obs", "target": "rtsp://127.0.0.1:554/1"},
+                {"label": "y", "kind": "obs",
+                 "target": "http://127.0.0.1:9/mjpg/video.mjpg"}]}})
+            tiles = self.app.runtime.view_tiles()
+            self.assertEqual(tiles[0]["kind"], "rtsp")
+            self.assertEqual(tiles[1]["kind"], "mjpeg")
+            status, ctype, body = self.read_some("/api/stream/0.mjpg")
+            self.assertEqual(status, 200)
+            self.assertIn("multipart", ctype or "")
+            self.assertIn(b"\xff\xd8", body)
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
     def test_a_still_tile_is_not_a_stream(self):
         try:
             status, _ctype, body = self.read_some("/api/stream/2.mjpg")

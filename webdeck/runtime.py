@@ -269,6 +269,13 @@ class Runtime:
         kind = str(raw.get("kind") or "obs").strip().lower()
         tile["kind"] = kind if kind in ("obs", "ptz", "mjpeg", "rtsp") else "obs"
         tile["target"] = str(raw.get("target") or "").strip()
+        # a URL can only be a stream, whatever kind it was saved as — this is how
+        # an rtsp:// address ended up being sent to OBS as a source name
+        lowered = tile["target"].lower()
+        if lowered.startswith("rtsp://"):
+            tile["kind"] = "rtsp"
+        elif lowered.startswith(("http://", "https://")):
+            tile["kind"] = "mjpeg"
         return tile
 
     def _normalise_views(self, settings):
@@ -279,7 +286,8 @@ class Runtime:
         views["tiles"] = [self._clean_tile(t) for t in tiles][:self.MAX_VIEWS]
 
     def view_tiles(self):
-        return list((self.config.get("settings", {}).get("views") or {}).get("tiles") or [])
+        raw = (self.config.get("settings", {}).get("views") or {}).get("tiles") or []
+        return [self._clean_tile(t) for t in raw]
 
     def view_tile(self, index):
         tiles = self.view_tiles()
