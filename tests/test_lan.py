@@ -125,6 +125,20 @@ class TokenCase(unittest.TestCase):
         self.assertFalse(allowed(FakeConn("192.168.1.40",
                                           headers={"Cookie": "wd_token=wrong"})))
 
+    def test_a_cache_buster_cannot_break_a_signed_in_browser(self):
+        # the wall used to ask for frames as ?w=640&t=<timestamp>; that "t" was
+        # taken for a bad token and every tile got 401 despite a valid cookie
+        status, body, _ = self.http("/api/state?t=1700000000",
+                                    headers={"Cookie": f"wd_token={TOKEN}"})
+        self.assertEqual(status, 200)
+        self.assertIn(b"ws_port", body)
+
+    def test_cookie_wins_over_the_token_in_the_query(self):
+        status, _, headers = self.raw_http(f"/?t={TOKEN}",
+                                           headers={"Cookie": f"wd_token={TOKEN}"})
+        self.assertEqual(status, 200)
+        self.assertIsNone(headers.get("Location"))
+
     def test_cookie_parser(self):
         self.assertEqual(cookie_token({"cookie": f"a=1; wd_token={TOKEN}; b=2"}), TOKEN)
         self.assertEqual(cookie_token({}), "")

@@ -987,7 +987,7 @@ $('#views-settings').onclick = async () => {
       await saveTiles();
       out.textContent = 'checking…';
       try {
-        const res = await fetch(`/api/view/${n}.jpg?w=320&t=${Date.now()}`);
+        const res = await fetch(`/api/view/${n}.jpg?w=320&_=${Date.now()}`);
         const type = res.headers.get('Content-Type') || '';
         if (res.ok && type.startsWith('image/')) {
           out.className = 'cam-out ok-text';

@@ -108,7 +108,7 @@ function tileEl(tile, index) {
         clearTimeout(retry);
         retry = setTimeout(connect, 2500);
       };
-      img.src = `/api/stream/${index}.mjpg?t=${Date.now()}`;
+      img.src = `/api/stream/${index}.mjpg?_=${Date.now()}`;
     };
     connect();
     return el;
@@ -126,7 +126,7 @@ function tileEl(tile, index) {
 
   const tick = () => {
     if (stopped) return;
-    const url = `/api/view/${index}.jpg?w=${ASK_W}&t=${Date.now()}`;
+    const url = `/api/view/${index}.jpg?w=${ASK_W}&_=${Date.now()}`;
     const probe = new Image();
     probe.onload = () => {
       img.src = probe.src;            // swap only once the new frame decoded
@@ -159,6 +159,9 @@ function tileEl(tile, index) {
               const blob = await r.blob();
               why = `a ${blob.size}-byte frame arrived but the browser wouldn't `
                   + 'decode it';
+            } else if (r.status === 401) {
+              why = 'HTTP 401 — the browser has no webdeck token for this request; '
+                  + 'open the wall with ?t=TOKEN once';
             } else {
               try {
                 const j = await r.json();

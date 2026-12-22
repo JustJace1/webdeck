@@ -402,8 +402,11 @@ class App:
                     return True
                 parsed = urllib.parse.urlparse(self.path)
                 query = urllib.parse.parse_qs(parsed.query)
-                supplied = query.get("t", [""])[0] or cookie_token(
-                    {k.lower(): v for k, v in self.headers.items()})
+                # the cookie wins: pages that cache-bust with a query param used to
+                # get 401s here because their 't' was taken for a bad token
+                if cookie_token({k.lower(): v for k, v in self.headers.items()}) == app.token:
+                    return True
+                supplied = query.get("t", [""])[0]
                 if supplied != app.token:
                     body = LOGIN_PAGE.encode()
                     self.send_response(401)
