@@ -174,6 +174,13 @@ cameras, 3×2 for five or six, one big tile for one), or a fixed 1/2/3 columns.
 Anything can be overridden per window with `?layout=square` or `?layout=2` on the
 wall URL — handy when a dock is short and wide and the deck is on a tall screen.
 
+**Sub-columns.** Each tile has a width × height in cells (default 1×1, up to 4
+wide and 3 tall), and the wall has a column count (`0` = work it out). So set
+columns to 4 and give the program preview `2×2`: it becomes a big pane with the
+cameras stacked two-deep beside it, which is usually what you want when one
+picture matters more than the rest. `?cols=3` on the wall URL overrides the count
+for a single window.
+
 Each still tile asks for one frame at a time (never a second request while the
 first is in flight) and backs off up to 10 s when a camera refuses, so a slow
 camera keeps its picture instead of flickering. Stills (`obs`, `ptz`) refresh

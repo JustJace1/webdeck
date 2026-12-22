@@ -272,6 +272,13 @@ class Runtime:
                  "obs_live": "program", "deck": "deck"}
         tile["kind"] = kinds.get(kind, "obs")
         tile["target"] = str(raw.get("target") or "").strip()
+        # how many grid cells a tile occupies — lets a program preview be wide
+        # and two cameras stack next to it
+        for field, low, high in (("cols", 1, 4), ("rows", 1, 3)):
+            try:
+                tile[field] = max(low, min(int(raw.get(field) or 1), high))
+            except (TypeError, ValueError):
+                tile[field] = 1
         # a URL can only be a stream, whatever kind it was saved as — this is how
         # an rtsp:// address ended up being sent to OBS as a source name
         lowered = tile["target"].lower()
@@ -299,6 +306,14 @@ class Runtime:
         return tiles[int(index)]
 
     LAYOUTS = ("auto", "square", "1", "2", "3")
+
+    def view_columns(self):
+        """Column count for the wall: 0 means 'work it out from the layout'."""
+        views = self.config.get("settings", {}).get("views") or {}
+        try:
+            return max(0, min(int(views.get("columns") or 0), 6))
+        except (TypeError, ValueError):
+            return 0
 
     def view_layout(self):
         """How the camera wall arranges its tiles: auto, square, or a column count."""
@@ -541,6 +556,7 @@ class Runtime:
                 "ptz": {"cameras": cameras},
                 "views": {"tiles": [dict(t) for t in self.view_tiles()],
                           "layout": self.view_layout(),
+                          "columns": self.view_columns(),
                           "stream_height": views.get("stream_height") or 480,
                           "stream_fps": views.get("stream_fps") or 12}}
 
@@ -594,7 +610,7 @@ class Runtime:
             previous = (self.config.get("settings", {}).get("views") or {})
             # a payload that only carries tiles must not wipe the other keys
             views = {"tiles": tiles[:self.MAX_VIEWS]}
-            for key in ("layout", "stream_height", "stream_fps"):
+            for key in ("layout", "columns", "stream_height", "stream_fps"):
                 if previous.get(key) not in (None, ""):
                     views[key] = previous[key]
             for key in ("stream_height", "stream_fps"):
@@ -606,6 +622,11 @@ class Runtime:
             layout = str(views_in.get("layout") or "").strip().lower()
             if layout in self.LAYOUTS:
                 views["layout"] = layout
+            if views_in.get("columns") not in (None, ""):
+                try:
+                    views["columns"] = max(0, min(int(views_in["columns"]), 6))
+                except (TypeError, ValueError):
+                    pass
             with self.lock:
                 self.config.setdefault("settings", {})["views"] = views
         with self.lock:

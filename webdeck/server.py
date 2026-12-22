@@ -456,7 +456,8 @@ class App:
                     return self._json(app.runtime.clipboard_info())
                 if path == "/api/views":
                     return self._json({"tiles": app.runtime.view_tiles(),
-                                       "layout": app.runtime.view_layout()})
+                                       "layout": app.runtime.view_layout(),
+                                       "columns": app.runtime.view_columns()})
                 if path.startswith("/api/stream/"):
                     name = path.split("/")[-1].split(".")[0]
                     try:

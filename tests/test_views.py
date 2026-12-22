@@ -428,10 +428,37 @@ class TestStreams(unittest.TestCase):
             self.app.runtime.update_global_settings({"views": {
                 "tiles": original, "layout": "auto"}})
 
+    def test_tile_spans_are_kept_and_clamped(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "wide", "kind": "program", "cols": 2, "rows": 2},
+                {"label": "silly", "kind": "program", "cols": 99, "rows": 0},
+            ]}})
+            tiles = self.app.runtime.view_tiles()
+            self.assertEqual((tiles[0]["cols"], tiles[0]["rows"]), (2, 2))
+            self.assertEqual((tiles[1]["cols"], tiles[1]["rows"]), (4, 1))
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
+    def test_columns_override_is_clamped(self):
+        original = self.app.runtime.view_columns()
+        try:
+            for want, expect in ((3, 3), (0, 0), (99, 6), (-2, 0)):
+                self.app.runtime.update_global_settings({"views": {
+                    "tiles": self.app.runtime.view_tiles(), "columns": want}})
+                self.assertEqual(self.app.runtime.view_columns(), expect)
+                self.assertEqual(
+                    self.app.runtime.masked_settings()["views"]["columns"], expect)
+        finally:
+            self.app.runtime.update_global_settings({"views": {
+                "tiles": self.app.runtime.view_tiles(), "columns": original}})
+
     def test_api_views_reports_the_layout(self):
         payload = json.loads(urllib.request.urlopen(
             self.base + "/api/views", timeout=5).read())
         self.assertIn("layout", payload)
+        self.assertIn("columns", payload)
 
     def test_relay_shape_follows_the_settings(self):
         original = self.app.runtime.view_tiles()
@@ -474,16 +501,23 @@ class TestStreams(unittest.TestCase):
         self.assertEqual(status, 404)
 
     def test_rtsp_without_ffmpeg_says_so(self):
+        # own tile, so an earlier test that edited the tile list can't change
+        # which index this request lands on
+        original = self.app.runtime.view_tiles()
         os.environ["WEBDECK_FFMPEG"] = "/nonexistent/ffmpeg"
         try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "rtsp", "kind": "rtsp",
+                 "target": "rtsp://127.0.0.1:1/x"}]}})
             try:
-                status, _ctype, body = self.read_some("/api/stream/1.mjpg")
+                status, _ctype, body = self.read_some("/api/stream/0.mjpg")
             except urllib.error.HTTPError as exc:
                 status, body = exc.code, exc.read()
-            self.assertEqual(status, 502)
+            self.assertEqual(status, 502, body[:120])
             self.assertIn(b"ffmpeg", body)
         finally:
             os.environ["WEBDECK_FFMPEG"] = self.ffmpeg
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
 
 class TestViewEndpoint(unittest.TestCase):
