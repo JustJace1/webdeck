@@ -1010,8 +1010,10 @@ $('#views-settings').onclick = async () => {
     const kind = tile.kind || 'obs';
     const opts = optionsFor(kind);
     const panes = Array.isArray(tile.panes) ? tile.panes : [];
-    const splitMode = panes.length > 1 ? (tile.split === 'down' ? 'down' : 'across')
-                                       : (panes.length === 4 ? '4' : '');
+    // four panes is its own choice; two panes remember whether they stack
+    const splitMode = panes.length >= 4 ? '4'
+      : panes.length === 2 ? (tile.split === 'down' ? 'down' : 'across')
+      : '';
     const typed = kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp';
     const picked = kind === 'obs' || kind === 'ptz';
     rows.push(`
