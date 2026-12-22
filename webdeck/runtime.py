@@ -291,8 +291,10 @@ class Runtime:
                 cleaned.append({
                     "label": str(pane.get("label") or "").strip()[:16],
                     "kind": kind if kind in ("obs", "ptz", "mjpeg", "rtsp",
-                                             "program") else "ptz",
+                                             "program", "clock") else "ptz",
                     "target": str(pane.get("target") or "").strip(),
+                    "format": "24" if str(pane.get("format") or "").strip() == "24"
+                              else "12",
                 })
             tile["panes"] = cleaned
             tile["split"] = "down" if str(raw.get("split") or "") == "down" else "across"

@@ -484,6 +484,23 @@ class TestStreams(unittest.TestCase):
         finally:
             self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
+    def test_a_pane_can_be_a_clock(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "cam + time", "kind": "ptz", "target": "1",
+                 "split": "across",
+                 "panes": [{"label": "cam", "kind": "ptz", "target": "1"},
+                           {"label": "time", "kind": "clock", "format": "24"}]}]}})
+            tile = self.app.runtime.view_tiles()[0]
+            self.assertEqual(tile["panes"][1]["kind"], "clock")
+            self.assertEqual(tile["panes"][1]["format"], "24")
+            # a clock pane is drawn by the browser, so there's no still for it
+            with self.assertRaises(ValueError):
+                self.app.runtime.view_frame(0, pane=1)
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
     def test_panes_are_cleaned_and_capped(self):
         original = self.app.runtime.view_tiles()
         try:

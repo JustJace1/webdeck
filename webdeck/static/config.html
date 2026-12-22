@@ -962,9 +962,17 @@ $('#views-settings').onclick = async () => {
             <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
             <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG</option>
             <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP</option>
+            <option value="clock"${kind === 'clock' ? ' selected' : ''}>Clock</option>
           </select>
         </label>
-        <label class="fld grow" ${typed ? 'style="display:none"' : ''} id="pane-target-fld-${n}-${p}">
+        <label class="fld" id="pane-clock-fld-${n}-${p}" ${kind === 'clock' ? '' : 'style="display:none"'}>
+          <span>Format</span>
+          <select id="pane-clock-${n}-${p}">
+            <option value="12"${(pane.format || '12') !== '24' ? ' selected' : ''}>12-hour</option>
+            <option value="24"${pane.format === '24' ? ' selected' : ''}>24-hour</option>
+          </select>
+        </label>
+        <label class="fld grow" ${typed || kind === 'clock' ? 'style="display:none"' : ''} id="pane-target-fld-${n}-${p}">
           <span>Source</span>
           <select id="pane-target-${n}-${p}">
             ${paneOptions(kind, pane.target).map(o => `<option value="${esc(o.value)}"${String(pane.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('') || '<option value="">—</option>'}
@@ -985,8 +993,11 @@ $('#views-settings').onclick = async () => {
     kindBox.onchange = () => {
       const kind = kindBox.value;
       const typed = kind === 'mjpeg' || kind === 'rtsp';
-      $(`#pane-target-fld-${n}-${p}`).style.display = typed ? 'none' : '';
+      const clocked = kind === 'clock';
+      $(`#pane-target-fld-${n}-${p}`).style.display =
+        typed || clocked ? 'none' : '';
       $(`#pane-url-fld-${n}-${p}`).style.display = typed ? '' : 'none';
+      $(`#pane-clock-fld-${n}-${p}`).style.display = clocked ? '' : 'none';
       $(`#pane-target-${n}-${p}`).innerHTML = paneOptions(kind)
         .map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')
         || '<option value="">—</option>';
@@ -1148,13 +1159,19 @@ $('#views-settings').onclick = async () => {
         for (let p = 0; p < count; p++) {
           const paneKind = ($(`#pane-kind-${n}-${p}`) || {}).value || 'ptz';
           const typed = paneKind === 'mjpeg' || paneKind === 'rtsp';
-          entry.panes.push({
+          const pane = {
             label: ($(`#pane-label-${n}-${p}`) || {}).value || '',
             kind: paneKind,
             target: typed
               ? (($(`#pane-url-${n}-${p}`) || {}).value || '').trim()
+              : paneKind === 'clock' ? ''
               : (($(`#pane-target-${n}-${p}`) || {}).value || ''),
-          });
+          };
+          if (paneKind === 'clock') {
+            pane.format = (($(`#pane-clock-${n}-${p}`) || {}).value) === '24'
+              ? '24' : '12';
+          }
+          entry.panes.push(pane);
         }
       }
       out.push(entry);
