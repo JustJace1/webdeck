@@ -279,6 +279,21 @@ class Runtime:
                 tile[field] = max(low, min(int(raw.get(field) or 1), high))
             except (TypeError, ValueError):
                 tile[field] = 1
+        # a split tile holds two (or four) pictures in the space of one cell
+        panes = raw.get("panes")
+        if isinstance(panes, list) and len(panes) > 1:
+            cleaned = []
+            for pane in panes[:4]:
+                pane = pane if isinstance(pane, dict) else {}
+                kind = str(pane.get("kind") or "ptz").strip().lower()
+                cleaned.append({
+                    "label": str(pane.get("label") or "").strip()[:16],
+                    "kind": kind if kind in ("obs", "ptz", "mjpeg", "rtsp",
+                                             "program") else "ptz",
+                    "target": str(pane.get("target") or "").strip(),
+                })
+            tile["panes"] = cleaned
+            tile["split"] = "down" if str(raw.get("split") or "") == "down" else "across"
         # a URL can only be a stream, whatever kind it was saved as — this is how
         # an rtsp:// address ended up being sent to OBS as a source name
         lowered = tile["target"].lower()
@@ -348,27 +363,37 @@ class Runtime:
                 return found
         return None
 
-    def stream_target(self, index):
-        """(kind, url) for a live-stream tile, or (None, None)."""
+    def pane_source(self, index, pane=None):
+        """The source a tile (or one of its panes) shows."""
         tile = self.view_tile(index)
-        if tile.get("kind") in ("mjpeg", "rtsp"):
-            target = (tile.get("target") or "").strip()
+        if pane is not None:
+            panes = tile.get("panes") or []
+            if not (0 <= int(pane) < len(panes)):
+                raise KeyError("no such pane")
+            return panes[int(pane)]
+        return tile
+
+    def stream_target(self, index, pane=None):
+        """(kind, url) for a live-stream tile or pane, or (None, None)."""
+        source = self.pane_source(index, pane)
+        if source.get("kind") in ("mjpeg", "rtsp"):
+            target = (source.get("target") or "").strip()
             if target:
-                return tile["kind"], target
+                return source["kind"], target
         return None, None
 
-    def view_frame(self, index, width=640):
-        """A JPEG for preview tile `index`, fetched from OBS or the camera."""
+    def view_frame(self, index, width=640, pane=None):
+        """A JPEG for preview tile `index` (or one of its panes)."""
         tiles = self.view_tiles()
         if not (0 <= int(index) < len(tiles)):
             raise KeyError("no such preview tile")
-        tile = tiles[int(index)]
+        tile = self.pane_source(index, pane)
         target = (tile.get("target") or "").strip()
         # a program tile follows whatever OBS is live, so it needs no target
         if not target and tile.get("kind") != "program":
             raise ValueError("that tile has no source yet")
 
-        cache_key = (int(index), int(width))
+        cache_key = (int(index), int(width), pane)
         cached = self._view_cache.get(cache_key)
         fresh_for = 0.6 if tile.get("kind") == "program" else 1.5
         if cached and time.time() - cached[0] < fresh_for:
@@ -397,10 +422,10 @@ class Runtime:
         self._view_cache[cache_key] = (time.time(), data)
         return data
 
-    def view_status(self, index):
+    def view_status(self, index, pane=None):
         """Why a tile has (or hasn't) got a picture — for the wall's error text."""
         try:
-            data = self.view_frame(index)
+            data = self.view_frame(index, pane=pane)
         except KeyError as exc:
             return {"ok": False, "error": str(exc).strip("'")}
         except Exception as exc:                 # noqa: BLE001 - shown to the user

@@ -910,11 +910,63 @@ $('#views-settings').onclick = async () => {
     ? cams.map((c, i) => ({ value: String(i + 1), label: `camera ${i + 1}${c.host ? ' · ' + c.host : ''}` }))
     : sources.map(n => ({ value: n, label: n }));
 
+  // a tile can be split so a second camera shares its square
+  const paneOptions = (kind, current) => {
+    if (kind === 'ptz') {
+      return cams.map((c, i) => ({ value: String(i + 1),
+        label: `camera ${i + 1}${c.host ? ' · ' + c.host : ''}` }));
+    }
+    if (kind === 'obs') return sources.map(n => ({ value: n, label: n }));
+    if (kind === 'program') return [{ value: '', label: 'whatever is live' }];
+    return [];
+  };
+  const paneHtml = (n, p, pane) => {
+    const kind = pane.kind || 'ptz';
+    const typed = kind === 'mjpeg' || kind === 'rtsp';
+    return `
+      <div class="tile-row pane-row" data-pane="${p}">
+        <span class="n">${p + 1}</span>
+        <input type="text" id="pane-label-${n}-${p}" value="${esc(pane.label || '')}"
+               placeholder="label">
+        <select id="pane-kind-${n}-${p}">
+          <option value="ptz"${kind === 'ptz' ? ' selected' : ''}>PTZ camera</option>
+          <option value="program"${kind === 'program' ? ' selected' : ''}>OBS live</option>
+          <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
+          <option value="mjpeg"${kind === 'mjpeg' ? ' selected' : ''}>MJPEG</option>
+          <option value="rtsp"${kind === 'rtsp' ? ' selected' : ''}>RTSP</option>
+        </select>
+        <select id="pane-target-${n}-${p}" ${typed ? 'style="display:none"' : ''}>
+          ${paneOptions(kind, pane.target).map(o => `<option value="${esc(o.value)}"${String(pane.target) === String(o.value) ? ' selected' : ''}>${esc(o.label)}</option>`).join('') || '<option value="">—</option>'}
+        </select>
+        <input type="text" id="pane-url-${n}-${p}" value="${typed ? esc(pane.target || '') : ''}"
+               placeholder="${kind === 'rtsp' ? 'rtsp://…' : 'http://…/video.mjpg'}"
+               ${typed ? '' : 'style="display:none"'}>
+      </div>`;
+  };
+
+  // one pane's kind select: pick a source, or type a stream URL
+  const wirePane = (n, p) => {
+    const kindBox = $(`#pane-kind-${n}-${p}`);
+    if (!kindBox) return;
+    kindBox.onchange = () => {
+      const kind = kindBox.value;
+      const typed = kind === 'mjpeg' || kind === 'rtsp';
+      $(`#pane-target-${n}-${p}`).style.display = typed ? 'none' : '';
+      $(`#pane-url-${n}-${p}`).style.display = typed ? '' : 'none';
+      $(`#pane-target-${n}-${p}`).innerHTML = paneOptions(kind)
+        .map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')
+        || '<option value="">—</option>';
+    };
+  };
+
   const rows = [];
   for (let n = 0; n < MAX_TILES; n++) {
     const tile = tiles[n] || { label: '', kind: 'obs', target: '' };
     const kind = tile.kind || 'obs';
     const opts = optionsFor(kind);
+    const panes = Array.isArray(tile.panes) ? tile.panes : [];
+    const splitMode = panes.length > 1 ? (tile.split === 'down' ? 'down' : 'across')
+                                       : (panes.length === 4 ? '4' : '');
     rows.push(`
       <div class="tile-row" data-tile="${n}">
         <span class="n">${n + 1}</span>
@@ -924,6 +976,12 @@ $('#views-settings').onclick = async () => {
         <span class="meta" style="align-self:center">×</span>
         <input type="number" id="tile-rows-${n}" min="1" max="3" step="1"
                value="${tile.rows || 1}" style="width:50px" title="height in cells">
+        <select id="tile-split-${n}" title="split this cell into two pictures">
+          <option value=""${!splitMode ? ' selected' : ''}>one picture</option>
+          <option value="across"${splitMode === 'across' ? ' selected' : ''}>2 side by side</option>
+          <option value="down"${splitMode === 'down' ? ' selected' : ''}>2 stacked</option>
+          <option value="4"${splitMode === '4' ? ' selected' : ''}>4 (2×2)</option>
+        </select>
         <select id="tile-kind-${n}">
           <option value="obs"${kind === 'obs' ? ' selected' : ''}>OBS source</option>
           <option value="program"${kind === 'program' ? ' selected' : ''}>OBS: current scene (live)</option>
@@ -943,7 +1001,11 @@ $('#views-settings').onclick = async () => {
                ${kind === 'deck' || kind === 'mjpeg' || kind === 'rtsp' ? '' : 'style="display:none"'}">
         <button class="ghost small tile-test" data-tile="${n}" title="fetch one frame">Test</button>
       </div>
-      <div class="cam-out" id="tile-out-${n}"></div>`);
+      <div class="cam-out" id="tile-out-${n}"></div>
+      <div class="panes" id="tile-panes-${n}" ${splitMode ? '' : 'style="display:none"'}>
+        ${[0, 1, 2, 3].slice(0, splitMode === '4' ? 4 : 2)
+          .map(p => paneHtml(n, p, panes[p] || {})).join('')}
+      </div>`);
   }
 
   const html = `
@@ -1000,15 +1062,33 @@ $('#views-settings').onclick = async () => {
       const target = typed
         ? (($(`#tile-url-${n}`) || {}).value || '').trim()
         : (($(`#tile-target-${n}`) || {}).value || '');
+      const split = ($(`#tile-split-${n}`) || {}).value || '';
       // a program tile follows whatever OBS is live, so it needs no target
-      if (!target && kind !== 'program') continue;
-      out.push({
+      if (!target && kind !== 'program' && !split) continue;
+      const entry = {
         label: ($(`#tile-label-${n}`) || {}).value || '',
         kind,
         target,
         cols: Number(($(`#tile-cols-${n}`) || {}).value) || 1,
         rows: Number(($(`#tile-rows-${n}`) || {}).value) || 1,
-      });
+      };
+      if (split) {
+        const count = split === '4' ? 4 : 2;
+        entry.split = split === 'down' ? 'down' : 'across';
+        entry.panes = [];
+        for (let p = 0; p < count; p++) {
+          const paneKind = ($(`#pane-kind-${n}-${p}`) || {}).value || 'ptz';
+          const typed = paneKind === 'mjpeg' || paneKind === 'rtsp';
+          entry.panes.push({
+            label: ($(`#pane-label-${n}-${p}`) || {}).value || '',
+            kind: paneKind,
+            target: typed
+              ? (($(`#pane-url-${n}-${p}`) || {}).value || '').trim()
+              : (($(`#pane-target-${n}-${p}`) || {}).value || ''),
+          });
+        }
+      }
+      out.push(entry);
     }
     return out;
   };
@@ -1029,6 +1109,9 @@ $('#views-settings').onclick = async () => {
     closeDrawer();
   };
   openDrawer('Cameras', html, [save]);
+  for (let n = 0; n < MAX_TILES; n++) {
+    for (let p = 0; p < 4; p++) wirePane(n, p);
+  }
 
   // Test pulls one frame through the same endpoint the wall uses, and shows
   // whatever went wrong instead of just "no signal"
@@ -1059,6 +1142,26 @@ $('#views-settings').onclick = async () => {
   });
 
   for (let n = 0; n < MAX_TILES; n++) {
+    const splitBox = $(`#tile-split-${n}`);
+    if (splitBox) {
+      splitBox.onchange = (ev) => {
+        const mode = ev.target.value;
+        const holder = $(`#tile-panes-${n}`);
+        holder.style.display = mode ? '' : 'none';
+        if (!mode) return;
+        const count = mode === '4' ? 4 : 2;
+        const existing = [...holder.querySelectorAll('.pane-row')].map((row) => ({
+          label: row.querySelector('input[type=text]').value,
+          kind: row.querySelector('select').value,
+          target: row.querySelectorAll('select')[1].value,
+        }));
+        holder.innerHTML = [0, 1, 2, 3].slice(0, count)
+          .map((p) => paneHtml(n, p, existing[p] || {})).join('');
+        // pane kind switches the same way the tile's does
+        for (let p = 0; p < count; p++) wirePane(n, p);
+      };
+    }
+
     $(`#tile-kind-${n}`).onchange = (ev) => {
       const kind = ev.target.value;
       const sel = $(`#tile-target-${n}`);

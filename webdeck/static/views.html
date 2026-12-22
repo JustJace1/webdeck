@@ -41,6 +41,17 @@
     font: 400 10.5px/1.35 var(--mono); color: #d97b72;
     word-break: break-word;
   }
+  /* a split tile: two or four pictures in the space of one */
+  .tile.split { padding: 0; }
+  .tile.split .panes {
+    position: absolute; inset: 0; display: grid; gap: 3px;
+    background: #0b0b0e; border-radius: 12px; overflow: hidden;
+  }
+  .tile.split-across .panes { grid-template-columns: 1fr 1fr; }
+  .tile.split-down .panes { grid-template-rows: 1fr 1fr; }
+  .tile.split .panes .tile { border-radius: 8px; }
+  .tile.split .panes .label { padding: 12px 6px 4px; font-size: 9.5px; }
+  .tile.split .panes .label .dot { width: 5px; height: 5px; }
   body.kiosk .topbar { display: none; }
   body.kiosk .wall { padding: 6px; gap: 6px; }
   @media (max-width: 620px) { .wall { grid-template-columns: 1fr 1fr; } }
@@ -75,10 +86,24 @@ const ASK_W = Math.min(1280, Math.max(320, Math.round(window.innerWidth / 2)));
 function tileEl(tile, index) {
   const el = document.createElement('div');
   el.className = 'tile';
+  const pane = tile.__pane;
+  const suffix = pane != null ? `${index}.${pane}` : `${index}`;
   const spanCols = Math.max(1, Math.min(Number(tile.cols) || 1, 4));
   const spanRows = Math.max(1, Math.min(Number(tile.rows) || 1, 3));
   if (spanCols > 1) el.style.gridColumn = `span ${spanCols}`;
   if (spanRows > 1) el.style.gridRow = `span ${spanRows}`;
+
+  // a split tile: two (or four) pictures inside one square
+  if (!pane && tile.panes && tile.panes.length > 1) {
+    el.classList.add('split', tile.split === 'down' ? 'split-down' : 'split-across');
+    const wrap = document.createElement('div');
+    wrap.className = 'panes';
+    tile.panes.forEach((sub, p) => {
+      wrap.appendChild(tileEl({ ...sub, __pane: p }, index));
+    });
+    el.appendChild(wrap);
+    return el;
+  }
   const img = document.createElement('img');
   img.alt = tile.label || `camera ${index + 1}`;
   const label = document.createElement('div');
@@ -123,13 +148,13 @@ function tileEl(tile, index) {
         let m = el.querySelector('.msg');
         if (!m) { m = document.createElement('div'); m.className = 'msg'; el.appendChild(m); }
         m.textContent = 'stream dropped — retrying';
-        fetch(`/api/view-status/${index}`).then(r => r.json()).then((j) => {
+        fetch(`/api/view-status/${suffix}`).then(r => r.json()).then((j) => {
           if (j.error) { m.textContent = 'stream failed'; m.title = j.error; }
         }).catch(() => {});
         clearTimeout(retry);
         retry = setTimeout(connect, 2500);
       };
-      img.src = `/api/stream/${index}.mjpg?_=${Date.now()}`;
+      img.src = `/api/stream/${suffix}.mjpg?_=${Date.now()}`;
     };
     connect();
     return el;
@@ -147,7 +172,7 @@ function tileEl(tile, index) {
 
   const tick = () => {
     if (stopped) return;
-    const url = `/api/view/${index}.jpg?w=${ASK_W}&_=${Date.now()}`;
+    const url = `/api/view/${suffix}.jpg?w=${ASK_W}&_=${Date.now()}`;
     const probe = new Image();
     probe.onload = () => {
       img.src = probe.src;            // swap only once the new frame decoded

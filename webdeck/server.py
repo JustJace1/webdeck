@@ -459,10 +459,11 @@ class App:
                                        "layout": app.runtime.view_layout(),
                                        "columns": app.runtime.view_columns()})
                 if path.startswith("/api/stream/"):
-                    name = path.split("/")[-1].split(".")[0]
+                    parts = path.split("/")[-1].split(".")
                     try:
-                        index = int(name)
-                        kind, url = app.runtime.stream_target(index)
+                        index = int(parts[0])
+                        pane = int(parts[1]) if len(parts) > 2 else None
+                        kind, url = app.runtime.stream_target(index, pane)
                     except KeyError:
                         return self._json({"error": "no such tile"}, 404)
                     except ValueError:
@@ -473,20 +474,23 @@ class App:
                         return self._stream_rtsp(url)
                     return self._json({"error": "that tile isn't a stream"}, 400)
                 if path.startswith("/api/view-status/"):
-                    name = path.split("/")[-1].split(".")[0]
+                    parts = path.split("/")[-1].split(".")
                     try:
-                        return self._json(app.runtime.view_status(int(name)))
+                        index = int(parts[0])
+                        pane = int(parts[1]) if len(parts) > 2 else None
+                        return self._json(app.runtime.view_status(index, pane))
                     except ValueError:
                         return self._json({"ok": False, "error": "bad tile"}, 400)
                 if path.startswith("/api/view/"):
-                    name = path.split("/")[-1].split(".")[0]
+                    parts = path.split("/")[-1].split(".")
                     try:
-                        index = int(name)
+                        index = int(parts[0])
+                        pane = int(parts[1]) if len(parts) > 2 else None
                         width = int(query.get("w", ["640"])[0] or 640)
                     except ValueError:
                         return self._json({"error": "bad tile"}, 400)
                     try:
-                        data = app.runtime.view_frame(index, width=width)
+                        data = app.runtime.view_frame(index, width=width, pane=pane)
                     except KeyError:
                         return self._json({"error": "no such tile"}, 404)
                     except Exception as exc:         # noqa: BLE001

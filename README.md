@@ -174,6 +174,12 @@ cameras, 3×2 for five or six, one big tile for one), or a fixed 1/2/3 columns.
 Anything can be overridden per window with `?layout=square` or `?layout=2` on the
 wall URL — handy when a dock is short and wide and the deck is on a tall screen.
 
+**Two cameras in one square.** A tile can be split: pick *2 side by side*, *2
+stacked* or *4 (2×2)* on the tile, then give each pane its own source — a camera,
+the OBS live output, an OBS source, or an MJPEG/RTSP stream. Four cameras in a 2×2
+wall becomes eight panes without making anything smaller. Panes are addressed as
+`/api/view/<tile>.<pane>.jpg`, so they poll and reconnect independently.
+
 **Sub-columns.** Each tile has a width × height in cells (default 1×1, up to 4
 wide and 3 tall), and the wall has a column count (`0` = work it out). So set
 columns to 4 and give the program preview `2×2`: it becomes a big pane with the

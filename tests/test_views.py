@@ -441,6 +441,55 @@ class TestStreams(unittest.TestCase):
         finally:
             self.app.runtime.update_global_settings({"views": {"tiles": original}})
 
+    def test_a_tile_can_hold_two_panes(self):
+        original = self.app.runtime.view_tiles()
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        try:
+            self.app.runtime.update_global_settings({
+                "ptz": {"cameras": [{"host": "127.0.0.1", "port": fake.port,
+                                     "protocol": "http",
+                                     "web_port": fake.port}]},
+                "views": {"tiles": [{"label": "both", "kind": "ptz", "target": "1",
+                                     "split": "down",
+                                     "panes": [{"label": "a", "kind": "ptz",
+                                                "target": "1"},
+                                               {"label": "b", "kind": "ptz",
+                                                "target": "1"}]}]}})
+            tile = self.app.runtime.view_tiles()[0]
+            self.assertEqual(tile["split"], "down")
+            self.assertEqual(len(tile["panes"]), 2)
+            self.assertEqual(tile["panes"][1]["label"], "b")
+            # each pane is its own picture, on its own endpoint
+            data = self.app.runtime.view_frame(0, pane=1)
+            self.assertTrue(data.startswith(b"\xff\xd8"))
+            self.assertEqual(self.app.runtime.view_status(0, 1)["ok"], True)
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
+    def test_panes_are_cleaned_and_capped(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "x", "kind": "program", "split": "sideways",
+                 "panes": [{"kind": "nonsense", "target": "1"}] * 9}]}})
+            tile = self.app.runtime.view_tiles()[0]
+            self.assertEqual(len(tile["panes"]), 4)
+            self.assertEqual(tile["panes"][0]["kind"], "ptz")
+            self.assertEqual(tile["split"], "across")
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
+    def test_a_single_pane_is_not_a_split(self):
+        original = self.app.runtime.view_tiles()
+        try:
+            self.app.runtime.update_global_settings({"views": {"tiles": [
+                {"label": "x", "kind": "program",
+                 "panes": [{"kind": "program", "target": ""}]}]}})
+            self.assertNotIn("panes", self.app.runtime.view_tiles()[0])
+        finally:
+            self.app.runtime.update_global_settings({"views": {"tiles": original}})
+
     def test_columns_override_is_clamped(self):
         original = self.app.runtime.view_columns()
         try:
