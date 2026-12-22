@@ -33,6 +33,8 @@ VISCA_ZOOM_STOP = bytes([0x81, 0x01, 0x04, 0x07, 0x00, 0xFF])
 VISCA_FOCUS_AUTO = bytes([0x81, 0x01, 0x04, 0x38, 0x02, 0xFF])
 VISCA_FOCUS_MANUAL = bytes([0x81, 0x01, 0x04, 0x38, 0x03, 0xFF])
 VISCA_FOCUS_STOP = bytes([0x81, 0x01, 0x04, 0x08, 0x00, 0xFF])
+# OnePushAF: autofocus once, right now (the "snap focus" key)
+VISCA_FOCUS_ONEPUSH = bytes([0x81, 0x01, 0x04, 0x18, 0x01, 0xFF])
 VISCA_ZOOM_STOP_ALT = VISCA_ZOOM_STOP
 VISCA_INQUIRY_PANTILT = bytes([0x81, 0x09, 0x06, 0x12, 0xFF])
 # exposure compensation: press-and-hold style step commands
@@ -231,6 +233,31 @@ class Camera:
         if direction == "out":
             return self._send_visca(bytes([0x81, 0x01, 0x04, 0x07, 0x30 | sp, 0xFF]))
         return self._send_visca(VISCA_ZOOM_STOP)
+
+    # one-push ("snap") autofocus: focus once on what's in frame, then hold.
+    # Firmware names it differently, so try the documented spellings in turn.
+    SNAP_FOCUS_CGI = (
+        ("/cgi-bin/ptzctrl.cgi", "ptzcmd&focusone"),
+        ("/cgi-bin/ptzctrl.cgi", "ptzcmd&focusauto"),
+        ("/cgi-bin/param.cgi", "post_image_value&focusmode&auto"),
+        ("/cgi-bin/param.cgi", "post_image_value&focusmode&one-push"),
+    )
+
+    def snap_focus(self):
+        """Focus once, now — VISCA OnePushAF, or the camera's CGI equivalent."""
+        if self.protocol != "http":
+            self._send_visca(VISCA_FOCUS_ONEPUSH)
+            return {"mode": "one-push", "transport": "visca"}
+        last_error = None
+        for base, query in self.SNAP_FOCUS_CGI:
+            try:
+                reply = self._query(base, query)
+            except PTZError as exc:
+                last_error = exc
+                continue
+            return {"mode": "one-push", "transport": "http",
+                    "command": f"{base}?{query}", "reply": (reply or "").strip()[:80]}
+        raise PTZError(f"snap focus failed: {last_error}")
 
     def focus(self, mode):
         if self.protocol == "http":

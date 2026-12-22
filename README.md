@@ -136,7 +136,8 @@ ids it found — send me that and the mapping gets adjusted.
 | **PTZ: Home** | send the camera home |
 | **PTZ: Move** | pan/tilt — **hold the key to move, release to stop** (or switch Mode to *nudge* for a fixed distance) |
 | **PTZ: Zoom** | zoom in/out — hold to zoom, release to stop (or *nudge*) |
-| **PTZ: Focus** | auto / manual |
+| **PTZ: Snap focus** | one-push autofocus — focus once on what's framed now, instead of hunting |
+| **PTZ: Focus** | auto / manual / stop / snap |
 | **PTZ: Auto tracking** | on / off / toggle — PTZOptics Move auto-tracking |
 | **PTZ: Exposure** | exposure compensation up / down / reset |
 | **Run command** | any shell command, foreground or background |

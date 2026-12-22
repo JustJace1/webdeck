@@ -557,6 +557,55 @@ class TestActions(unittest.TestCase):
         self.assertEqual(out["title"], "P4")
         self.assertTrue(any("poscall&4" in p for p in fake.paths))
 
+    def test_snap_focus_action_visca(self):
+        fake = FakeVisca()
+        self.addCleanup(fake.close)
+        from webdeck import actions
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "visa-ip"})
+        out = actions.get("ptz.focus.snap").run({}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        deadline = time.time() + 3
+        while time.time() < deadline and not fake.frames:
+            time.sleep(0.01)
+        self.assertEqual(fake.payloads()[-1],
+                         bytes([0x81, 0x01, 0x04, 0x18, 0x01, 0xFF]))
+
+    def test_snap_focus_action_http(self):
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        from webdeck import actions
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.focus.snap").run({"camera": 1}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("focusone", out["log"])
+        self.assertTrue(any("focusone" in p for p in fake.paths), fake.paths)
+
+    def test_focus_action_snap_mode_does_the_same_thing(self):
+        fake = FakeHTTPCamera()
+        self.addCleanup(fake.close)
+        from webdeck import actions
+        rt = self.R({"host": "127.0.0.1", "port": fake.port, "protocol": "http"})
+        out = actions.get("ptz.focus").run({"mode": "snap"}, rt, 0)
+        self.assertEqual(out["flash"], "ok", out)
+        self.assertIn("focusone", " ".join(fake.paths))
+
+    def test_snap_focus_falls_through_when_a_path_is_missing(self):
+        fake = FakeHTTPCamera(fail_ptzctrl=True)
+        self.addCleanup(fake.close)
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        result = camera.snap_focus()
+        self.assertIn("param.cgi", result["command"])
+        self.assertTrue(any("param.cgi" in p for p in fake.paths))
+
+    def test_snap_focus_reports_a_camera_that_ignores_it(self):
+        fake = FakeHTTPCamera(fail_ptzctrl=True)
+        self.addCleanup(fake.close)
+        camera = ptz.Camera("127.0.0.1", fake.port, "http", timeout=2)
+        # every candidate lives on ptzctrl or param; break param too
+        camera.SNAP_FOCUS_CGI = (("/cgi-bin/ptzctrl.cgi", "ptzcmd&focusone"),)
+        with self.assertRaises(ptz.PTZError):
+            camera.snap_focus()
+
     def test_home_action_visca(self):
         fake = FakeVisca()
         self.addCleanup(fake.close)

@@ -985,8 +985,22 @@ def _release_ptz_zoom(cfg, runtime, key):
 def _run_ptz_focus(cfg, runtime, key):
     try:
         mode = cfg.get("mode") or "auto"
-        ptz_camera(runtime, _cam(cfg)).focus(mode)
+        camera = ptz_camera(runtime, _cam(cfg))
+        if mode in ("snap", "one-push"):
+            result = camera.snap_focus()
+            return {"flash": "ok", "log": f"PTZ snap focus · "
+                    + (result.get("command") or "VISCA OnePushAF")}
+        camera.focus(mode)
         return {"flash": "ok", "log": f"PTZ focus {mode}"}
+    except Exception as exc:                     # noqa: BLE001
+        return _ptz_error(exc)
+
+
+def _run_ptz_snap_focus(cfg, runtime, key):
+    try:
+        result = ptz_camera(runtime, _cam(cfg)).snap_focus()
+        how = result.get("command") or "VISCA OnePushAF"
+        return {"flash": "ok", "title": "Snap", "log": f"PTZ snap focus · {how}"}
     except Exception as exc:                     # noqa: BLE001
         return _ptz_error(exc)
 
@@ -1084,10 +1098,17 @@ register(Builtin(
     description=PTZ_NOTE + "; VISCA 0E 02/03/00, or the bright level over HTTP"))
 
 register(Builtin(
+    "ptz.focus.snap", "PTZ: Snap focus", "🎿",
+    [CAMERA_FIELD],
+    _run_ptz_snap_focus,
+    description=PTZ_NOTE + "; one-push autofocus — focuses once on what's framed "
+                "right now, instead of hunting continuously"))
+
+register(Builtin(
     "ptz.focus", "PTZ: Focus", "🔭",
     [CAMERA_FIELD,
      Field("mode", "Mode", type="select", default="auto",
-           options=["auto", "manual", "stop"])],
+           options=["auto", "manual", "stop", "snap"])],
     _run_ptz_focus, description=PTZ_NOTE))
 
 
