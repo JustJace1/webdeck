@@ -1,6 +1,6 @@
 /* ==========================================================================
    webdeck — design system
-   A broadcast control surface: graphite faceplate, physical keys, and amber
+   A broadcast control surface: graphite faceplate, physical keys, and white
    for "this is on". Green and red are kept for status only.
    ========================================================================== */
 
@@ -23,10 +23,10 @@
   --ink-faint:     #6b7382;
 
   /* one accent: the lit button */
-  --accent:        #ffb224;
-  --accent-hi:     #ffc14d;
-  --accent-ink:    #1b1203;
-  --accent-soft:   rgba(255, 178, 36, .16);
+  --accent:        #e9ecf2;
+  --accent-hi:     #ffffff;
+  --accent-ink:    #101217;
+  --accent-soft:   rgba(255, 255, 255, .13);
   --ok:            #3fcf8e;
   --alert:         #ff5f57;
 
@@ -72,7 +72,8 @@ body {
 ::selection { background: var(--accent-soft); color: var(--ink); }
 
 a { color: var(--ink); text-decoration: none; }
-a:hover { color: var(--accent); }
+a:hover { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 3px; }
+.btn:hover, .deckname-link:hover { text-decoration: none; }
 
 h1, h2, h3 { font-weight: 650; letter-spacing: -.015em; margin: 0; }
 
@@ -237,8 +238,8 @@ body.editor .key.empty:hover { border-color: var(--accent); color: var(--accent)
 /* --- live state: live scene / enabled filter / muted input --------------- */
 .key.active {
   border-color: var(--accent);
-  background-color: #3a2c12; background-image: linear-gradient(180deg, #4a3714, #271d0c);
-  box-shadow: var(--well), inset 0 0 0 1px var(--accent), 0 0 24px -6px var(--accent);
+  background-color: #3c4350; background-image: linear-gradient(180deg, #4d5566, #2d333f);
+  box-shadow: var(--well), inset 0 0 0 2px var(--accent), 0 0 24px -4px var(--accent);
 }
 .key.active .icon { color: var(--accent-hi); }
 .key.muted { opacity: .78; }
@@ -528,5 +529,5 @@ body.kiosk .kiosk-exit:active { transform: scale(.94); }
 
 /* the deck's name is also the way back to the deck picker */
 .deckname-link { text-decoration: none; color: inherit; }
-.deckname-link:hover h1 { color: var(--accent); }
+.deckname-link:hover h1 { text-decoration: underline; text-underline-offset: 4px; }
 .deckname-link h1 { transition: color .12s ease; }
