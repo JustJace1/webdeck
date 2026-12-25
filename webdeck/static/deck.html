@@ -166,7 +166,7 @@ function render() {
                - (stack.length ? 34 : 0);
   const byW = (availW - gap * (cols - 1)) / cols;
   const byH = (availH - gap * (rows - 1)) / rows;
-  const max = kiosk ? 260 : 118;
+  const max = kiosk ? 260 : 136;
   const px = Math.max(26, Math.min(max, Math.floor(Math.min(byW, byH))));
 
   deck.style.setProperty('--key', px + 'px');
@@ -195,6 +195,7 @@ function keyEl(k, i) {
   const label = k.title || (k.image ? '' : (k.name || ''));
   if (k.image) inner.push(`<img class="img" src="${k.image}" alt="">`);
   else if (k.mdi) inner.push(`<div class="icon"><i class="mdi mdi-${esc(k.mdi)}"></i></div>`);
+  else if (/^mdi-[a-z0-9-]+$/.test(k.icon || '')) inner.push(`<div class="icon"><i class="mdi ${k.icon}"></i></div>`);
   else if (k.icon) inner.push(`<div class="icon">${esc(k.icon)}</div>`);
   if (label || !k.image) inner.push(`<div class="title${k.image ? ' over' : ''}">${esc(label)}</div>`);
   if (k.subtitle) {
@@ -214,10 +215,8 @@ function keyEl(k, i) {
   if (camNo) {
     // camera number, visible in kiosk mode too — it's how you tell the keys apart
     inner.push(`<div class="badge cam">CAM ${esc(camNo)}</div>`);
-  } else if (!kiosk) {
-    const badge = k.kind === 'plugin'
-      ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
-      : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';
+  } else if (!kiosk && k.kind === 'plugin') {
+    const badge = k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.');
     inner.push(`<div class="badge">${esc(badge)}</div>`);
   }
   el.innerHTML = inner.join('');

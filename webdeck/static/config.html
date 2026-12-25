@@ -10,20 +10,21 @@
   body { display: flex; flex-direction: column; }
   main {
     flex: 1; display: flex; flex-direction: column; align-items: center;
-    gap: 18px; padding: 28px 22px 56px;
+    gap: 20px; padding: 48px 22px 56px;
   }
+  .topbar { flex-wrap: wrap; }
   .topbar select {
     width: auto; padding: 7px 10px; font: 500 12.5px/1 var(--sans);
-    border-radius: var(--r-1); background: var(--surface-2);
+    border-radius: var(--r-1); background: var(--bg-deep);
   }
   .key { cursor: pointer; }
-  .key.selected { box-shadow: 0 0 0 1.5px var(--accent); }
+  .key.selected { box-shadow: var(--well), inset 0 0 0 2px var(--accent); border-color: var(--accent); }
   .key[draggable="true"] { cursor: grab; }
   .key[draggable="true"]:active { cursor: grabbing; }
   .key.dragging { opacity: .4; transform: scale(.96); }
   .key.drop {
     outline: 2px dashed var(--accent); outline-offset: 2px;
-    background: rgba(124, 122, 247, .12);
+    background: var(--accent-soft);
   }
   iframe.pi {
     width: 100%; height: 56vh; border: 1px solid var(--line);
@@ -61,8 +62,7 @@
   .tile-body { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
   .fld { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
   .fld > span {
-    font: 500 10.5px/1 var(--sans); letter-spacing: .11em;
-    text-transform: uppercase; color: var(--ink-mute);
+    font: 600 12px/1.2 var(--sans); color: var(--ink-dim);
   }
   .fld.grow { flex: 1 1 190px; }
   .fld.sz { flex: none; }
@@ -71,17 +71,16 @@
   /* users drawer / generic rows */
   .cols { display: flex; gap: 8px; flex-wrap: wrap; }
   .cols input[type=text], .cols input[type=password] { flex: 1 1 150px; min-width: 0; }
-  .userrow { border: 1px solid var(--line, #262a34); border-radius: 10px;
-             padding: 9px 11px; margin-bottom: 7px; background: #141620; }
+  .userrow { border: 1px solid var(--line); border-radius: 10px;
+             padding: 9px 11px; margin-bottom: 7px; background: var(--surface-2); }
   .userrow .uhead { display: flex; align-items: center; gap: 8px; }
   .userrow .uhead .spacer { flex: 1; }
   .userrow .meta { margin: 4px 0 0; }
-  .chip { font: 500 10px/1 var(--mono, monospace); letter-spacing: .08em;
-          text-transform: uppercase; padding: 4px 6px; border-radius: 6px;
-          background: #20263a; color: #9fc0ff; }
+  .chip { font: 600 11px/1 var(--sans); padding: 4px 6px; border-radius: 6px;
+          background: var(--accent-soft); color: var(--accent-hi); }
   .ticks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 10px; }
   .tick { display: flex; align-items: center; gap: 6px; font-size: 12.5px;
-          color: var(--ink-dim, #b9c0cd); }
+          color: var(--ink-dim); }
   .tick input { width: 15px; height: 15px; }
   .tile-card input, .tile-card select { width: 100%; font-size: 13px; padding: 8px 10px; }
   .tile-card input[type=number] { width: 52px; text-align: center; }
@@ -106,8 +105,8 @@
   }
   .cam-head { display: flex; align-items: center; gap: 8px; }
   .cam-n {
-    font: 500 10px/1 var(--sans); letter-spacing: .12em; text-transform: uppercase;
-    color: var(--ink-faint); width: 44px; flex: none;
+    font: 600 12px/1 var(--sans);
+    color: var(--ink-mute); width: 44px; flex: none;
   }
   .cam-host { flex: 1; font-size: 12.5px; padding: 7px 9px; }
   .cam-row { display: flex; gap: 8px; margin-top: 8px; }
@@ -123,21 +122,22 @@
   }
 </style>
 </head>
-<body>
+<body class="editor">
 <div class="topbar">
   <span class="dot on"></span>
-  <h1>configurator</h1>
+  <h1>Configurator</h1>
   <select id="deck-select"></select>
   <div class="tabs" id="pages"></div>
   <div class="spacer"></div>
-  <a class="btn small" id="open-deck" href="#" target="_blank">Open deck</a>
   <button class="btn small" id="deck-settings">Deck settings</button>
   <button class="btn small" id="obs-settings">OBS</button>
   <button class="btn small" id="ptz-settings">PTZ</button>
   <button class="btn small" id="views-settings" title="what the camera wall shows">Wall tiles</button>
   <button class="btn small" id="users-settings">Users</button>
-  <a class="btn small" href="/views" target="_blank" title="open the wall">Open wall ↗</a>
-  <a class="btn small" href="/">All decks</a>
+  <span class="sep"></span>
+  <a class="btn small ghost" href="/">All decks</a>
+  <a class="btn small ghost" href="/views" target="_blank" title="open the camera wall">Open wall</a>
+  <a class="btn small primary" id="open-deck" href="#" target="_blank">Open deck</a>
 </div>
 
 <main>
@@ -283,7 +283,7 @@ function render() {
   const cols = deck.grid.cols;
   const el = $('#deck');
   const avail = Math.min(window.innerWidth, 1000) - 44;
-  const px = Math.max(52, Math.min(104, Math.floor((avail - 10 * (cols - 1)) / cols)));
+  const px = Math.max(52, Math.min(128, Math.floor((avail - 10 * (cols - 1)) / cols)));
   el.style.setProperty('--key', px + 'px');
   el.style.gridTemplateColumns = `repeat(${cols}, ${px}px)`;
   el.innerHTML = '';
@@ -383,8 +383,8 @@ function tile(k, i) {
     ? Math.max(1, Math.min(5, Number((k.settings || {}).camera) || 1)) : null);
   const badge = camNo ? `CAM ${camNo}` : (k.kind === 'plugin'
     ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
-    : k.kind);
-  inner.push(`<div class="badge">${esc(badge)}</div>`);
+    : '');
+  if (badge) inner.push(`<div class="badge${camNo ? ' cam' : ''}">${esc(badge)}</div>`);
   inner.push('<div class="gear">⚙</div>');
   el.innerHTML = inner.join('');
   el.title = 'click to edit · drag to move · ⌘C / ⌘V to copy and paste';

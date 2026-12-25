@@ -5,21 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>webdeck</title>
 <link rel="stylesheet" href="/static/webdeck.css">
+<link rel="stylesheet" href="/static/mdi/materialdesignicons.min.css">
 <style>
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px 96px; }
-  .hero .actions { display: flex; gap: 10px; margin-top: 26px; flex-wrap: wrap; }
-  .hero .aside { display: flex; gap: 26px; margin-top: 34px; flex-wrap: wrap; }
-  .hero .aside div { min-width: 150px; }
-  .hero .aside dt { font: 500 10.5px/1 var(--sans); letter-spacing: .14em;
-                    text-transform: uppercase; color: var(--ink-faint); margin-bottom: 6px; }
-  .hero .aside dd { margin: 0; font: 400 13px/1.4 var(--mono); color: var(--ink-dim); }
-  h2.section { font-size: 22px; margin: 56px 0 18px; }
-  .grid2 { display: grid; gap: 16px; grid-template-columns: 1.15fr .85fr; align-items: start; }
-  @media (max-width: 820px) { .grid2 { grid-template-columns: 1fr; } }
+  .wrap { width: 100%; max-width: 1088px; margin: 0 auto; padding: 0 24px 96px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+          flex-wrap: wrap; padding: 44px 0 24px; }
+  .head h1 { font-size: 34px; letter-spacing: -.03em; line-height: 1.1; }
+  .head p { margin: 8px 0 0; color: var(--ink-mute); max-width: 56ch; }
+  .head .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  h2.section { font-size: 18px; margin: 56px 0 16px; }
+  .add { display: grid; gap: 18px; grid-template-columns: 1fr 1fr; align-items: start; }
+  @media (max-width: 820px) { .add { grid-template-columns: 1fr; } }
+  .add h2.section { margin-top: 56px; }
   .kiosk-note { font: 400 12px/1.5 var(--mono); color: var(--accent); word-break: break-all; }
   .cols { display: flex; gap: 10px; flex-wrap: wrap; }
-  .cols input[type=text] { flex: 1; min-width: 160px; }
+  .cols input[type=text] { flex: 1; min-width: 140px; }
   .cols input[type=number] { width: 74px; flex: none; }
+  .cols input[type=file] { flex: 1; min-width: 180px; }
+  @media (max-width: 640px) { .topbar > h1 { display: block; } }
 </style>
 </head>
 <body class="page">
@@ -27,32 +30,54 @@
   <span class="dot on"></span>
   <h1>webdeck</h1>
   <div class="spacer"></div>
-  <a class="btn small" href="/views">Cameras</a>
+  <a class="btn small ghost" href="/views">Cameras</a>
   <a class="btn small" id="cfg-link" href="/config">Configurator</a>
   <span class="meta" id="who" style="margin-left:10px;font-size:12px;color:#8b93a3"></span>
   <a class="btn small" id="signout" href="/logout" style="display:none">Sign out</a>
 </div>
 
 <div class="wrap">
-  <header class="hero">
-    <div class="eyebrow">decks</div>
-    <h1 style="margin-top:14px">A Stream Deck that lives <em>in a browser tab</em>.</h1>
-    <p>Multiple decks, your own URL paths, real <span class="mono">.sdPlugin</span> plugins,
-       folders, multi-actions, OBS and PTZ control. Runs on Python and Node — nothing to install
-       beyond a <span class="mono">git clone</span>.</p>
-    <div class="actions">
-      <a class="btn primary" href="/config">Open the configurator</a>
-      <button class="btn" id="scroll-import">Import a profile</button>
+  <header class="head">
+    <div>
+      <h1>Your decks</h1>
+      <p>Open one on a phone, a tablet or an OBS dock, or configure its keys here.</p>
     </div>
-    <dl class="aside">
-      <div><dt>Kiosk mode</dt><dd>/&lt;deck&gt;?chrome=0</dd></div>
-      <div><dt>Ports</dt><dd><span id="port">—</span></dd></div>
-      <div><dt>Version</dt><dd>0.3</dd></div>
-    </dl>
+    <div class="actions">
+      <button class="btn" id="scroll-import">Import a profile</button>
+      <button class="btn primary" id="scroll-new" type="button">New deck</button>
+    </div>
   </header>
 
-  <h2 class="section">Your decks</h2>
   <div class="cards" id="cards"></div>
+
+  <div class="add">
+    <section>
+      <h2 class="section" id="new-section">New deck</h2>
+      <div class="sheet">
+        <div class="cols">
+          <input type="text" id="new-name" placeholder="Deck name (e.g. Streaming)">
+          <input type="text" id="new-path" placeholder="path (optional)">
+          <input type="number" id="new-cols" value="5" min="1" max="8" title="columns" aria-label="columns">
+          <input type="number" id="new-rows" value="3" min="1" max="8" title="rows" aria-label="rows">
+          <button class="primary" id="create">Create deck</button>
+        </div>
+        <p class="meta" style="margin:12px 0 0">The two numbers are columns and rows, up to 8 × 8.</p>
+      </div>
+    </section>
+    <section>
+      <h2 class="section" id="import-section">Import a Stream Deck profile</h2>
+      <div class="sheet">
+        <div class="cols">
+          <input type="file" id="profile" accept=".streamDeckProfile,.zip,application/zip">
+          <button id="import">Import</button>
+          <span class="meta" id="import-status"></span>
+        </div>
+        <p class="meta" style="margin:12px 0 0">Export from Elgato’s app (Profile ▸ Export), then choose the
+          file here. Folders, multi-actions and installed plugin actions are mapped; anything it can’t map
+          becomes a placeholder key so you can see what’s missing.</p>
+      </div>
+    </section>
+  </div>
 
   <h2 class="section">Getting started</h2>
   <div class="steps">
@@ -77,29 +102,6 @@
     </div>
   </div>
 
-  <h2 class="section">New deck</h2>
-  <div class="sheet">
-    <div class="cols">
-      <input type="text" id="new-name" placeholder="Deck name (e.g. Streaming)">
-      <input type="text" id="new-path" placeholder="path (optional)">
-      <input type="number" id="new-cols" value="5" min="1" max="8" title="columns">
-      <input type="number" id="new-rows" value="3" min="1" max="8" title="rows">
-      <button class="primary" id="create">Create</button>
-    </div>
-    <p class="meta" style="margin:12px 0 0">Columns × rows — up to 8 × 8.</p>
-  </div>
-
-  <h2 class="section" id="import-section">Import a Stream Deck profile</h2>
-  <div class="sheet">
-    <div class="cols">
-      <input type="file" id="profile" accept=".streamDeckProfile,.zip,application/zip">
-      <button id="import">Import</button>
-      <span class="meta" id="import-status"></span>
-    </div>
-    <p class="meta" style="margin:12px 0 0">Export from Elgato’s app (Profile ▸ Export), then drop the
-      file here. Folders, multi-actions and installed plugin actions are mapped; anything it can’t map
-      becomes a placeholder key so you can see what’s missing.</p>
-  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -139,15 +141,22 @@ async function load() {
   decks.forEach(d => {
     const card = document.createElement('div');
     card.className = 'card';
+    // cell size that fits the deck's shape inside the preview
+    const cell = Math.floor(Math.min(34, (240 - 5 * (d.grid.cols - 1)) / d.grid.cols,
+                                         (148 - 5 * (d.grid.rows - 1)) / d.grid.rows));
     card.innerHTML = `
-      <div class="eyebrow">${d.grid.cols} × ${d.grid.rows} · ${d.pages} page${d.pages === 1 ? '' : 's'}</div>
-      <h2>${esc(d.name)}</h2>
-      <div class="path">${esc(d.url)}</div>
-      <div class="stats">${d.keys} keys in use</div>
+      <div class="preview" aria-hidden="true"
+           style="--cell:${cell}px;grid-template-columns:repeat(${d.grid.cols}, ${cell}px)">${
+        '<i></i>'.repeat(d.grid.cols * d.grid.rows)}</div>
+      <div>
+        <h2>${esc(d.name)}</h2>
+        <div class="path">${esc(d.url)}</div>
+        <div class="stats">${d.grid.cols} × ${d.grid.rows} keys, ${d.pages} page${d.pages === 1 ? '' : 's'}, ${d.keys} in use</div>
+      </div>
       <div class="row">
         <a class="btn small primary" href="${esc(d.url)}">Open</a>
         <a class="btn small" href="/config/${esc(d.id)}">Configure</a>
-        <a class="btn small" href="${esc(d.url)}?chrome=0" target="_blank" title="chromeless, for an OBS dock">⤢</a>
+        <a class="btn small" href="${esc(d.url)}?chrome=0" target="_blank" title="open without the top bar">Full screen</a>
         <button class="btn small copy" type="button" data-url="${esc(location.origin + d.url)}?chrome=0"
                 title="copy the chromeless URL to paste into an OBS browser dock">Copy dock URL</button>
       </div>`;
@@ -162,14 +171,30 @@ async function load() {
       }
     };
     wrap.appendChild(card);
+    fillPreview(card, d.id);
   });
-  $('#port').textContent = location.port || '80';
   updateDockExample();
 
   // onboarding touch: focus the name field only on a genuinely empty install
   if (!decks.length || (decks.length === 1 && decks[0].keys === 0)) {
-    setTimeout(() => $('#new-name')?.focus(), 260);
+    setTimeout(() => $('#new-name')?.focus({ preventScroll: true }), 260);
   }
+}
+
+// draw the first page's keys; the blank grid stands if this fails
+async function fillPreview(card, id) {
+  try {
+    const st = await api('/api/state?deck=' + encodeURIComponent(id));
+    const cells = card.querySelectorAll('.preview i');
+    (st.keys || []).forEach((k, i) => {
+      if (!k || !cells[i]) return;
+      cells[i].classList.add('full');
+      const icon = String(k.mdi || k.icon || '').replace(/^mdi-/, '');
+      if (k.image) cells[i].style.background = `center/cover url(${JSON.stringify(k.image)})`;
+      else if (/^[a-z0-9-]+$/.test(icon)) cells[i].innerHTML = `<span class="mdi mdi-${icon}"></span>`;
+      else cells[i].textContent = icon;
+    });
+  } catch (e) { /* preview is decoration */ }
 }
 
 function updateDockExample() {
@@ -195,6 +220,11 @@ $('#create').onclick = async () => {
 $('#scroll-import').onclick = () => {
   $('#import-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
   setTimeout(() => $('#profile').focus(), 400);
+};
+
+$('#scroll-new').onclick = () => {
+  $('#new-section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('#new-name').focus({ preventScroll: true });
 };
 
 $('#import').onclick = async () => {

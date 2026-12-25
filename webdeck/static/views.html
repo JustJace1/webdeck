@@ -14,7 +14,7 @@
   }
   .tile {
     position: relative; overflow: hidden; border-radius: 12px;
-    background: #0d0d10 center/cover no-repeat; border: 1px solid #22222a;
+    background: var(--bg-deep) center/cover no-repeat; border: 1px solid var(--line);
     min-height: 0; display: flex; align-items: center; justify-content: center;
   }
   .tile img {
@@ -24,12 +24,12 @@
   .tile .label {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
     padding: 16px 10px 6px;
-    font: 500 11px/1 var(--sans); letter-spacing: .1em; text-transform: uppercase;
-    color: #ececf0; background: linear-gradient(transparent, rgba(0,0,0,.75));
+    font: 600 12.5px/1.2 var(--sans);
+    color: var(--ink); background: linear-gradient(transparent, rgba(0,0,0,.75));
     display: flex; align-items: center; gap: 7px;
   }
   .tile .dot { width: 6px; height: 6px; border-radius: 50%; background: #55555f; }
-  .tile.live .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(65,184,131,.15); }
+  .tile.live .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(63,207,142,.18); }
   .tile.error .dot { background: var(--alert); }
   .tile .msg {
     position: relative; z-index: 1; color: var(--ink-faint); font-size: 12px; text-align: center;
@@ -52,8 +52,7 @@
     font-variant-numeric: tabular-nums;
   }
   .clock-ampm {
-    font: 500 10px/1 var(--sans); letter-spacing: .18em; color: var(--ink-dim, #8b93a3);
-    text-transform: uppercase; min-height: 10px;
+    font: 600 12px/1 var(--sans); color: var(--ink-mute); min-height: 12px;
   }
 
   /* a split tile: two or four pictures in the space of one */
@@ -65,7 +64,7 @@
   .tile.split-across .panes { grid-template-columns: 1fr 1fr; }
   .tile.split-down .panes { grid-template-rows: 1fr 1fr; }
   .tile.split .panes .tile { border-radius: 8px; }
-  .tile.split .panes .label { padding: 12px 6px 4px; font-size: 9.5px; }
+  .tile.split .panes .label { padding: 12px 6px 4px; font-size: 10.5px; }
   .tile.split .panes .label .dot { width: 5px; height: 5px; }
   body.kiosk .topbar { display: none; }
   body.kiosk .wall { padding: 6px; gap: 6px; }
@@ -75,7 +74,7 @@
 <body class="page">
 <div class="topbar">
   <span class="dot on"></span>
-  <h1>cameras</h1>
+  <h1>Cameras</h1>
   <div class="spacer"></div>
   <span class="meta" id="fps"></span>
   <a class="btn small" href="/">Decks</a>
