@@ -1,5 +1,5 @@
 sub init()
-    m.colors = ["0x1C1C1CFF", "0xF2F2F2FF", "0xE0242BFF"]
+    m.colors = ["0x000000FF", "0xF2F2F2FF", "0xE0242BFF"]
     m.nodes = []
     m.shown = []
     group = m.top.findNode("dots")
@@ -7,10 +7,10 @@ sub init()
         for x = 0 to gridCols() - 1
             dot = group.createChild("Poster")
             dot.uri = "pkg:/images/dot.png"
-            dot.width = 48
-            dot.height = 48
-            dot.translation = [x * 60 + 6, y * 60 + 6]
-            dot.blendColor = m.colors[0]
+            dot.width = 24
+            dot.height = 24
+            dot.translation = [x * 30 + 3, y * 30 + 3]
+            dot.visible = false
             m.nodes.push(dot)
             m.shown.push(0)
         end for
@@ -39,7 +39,8 @@ sub render()
     frame = drawPiece(pieceNames()[m.top.piece], m.t, now.getHours(), now.getMinutes(), now.getSeconds())
     for i = 0 to frame.count() - 1
         if frame[i] <> m.shown[i]
-            m.nodes[i].blendColor = m.colors[frame[i]]
+            if frame[i] > 0 then m.nodes[i].blendColor = m.colors[frame[i]]
+            m.nodes[i].visible = frame[i] > 0
             m.shown[i] = frame[i]
         end if
     end for

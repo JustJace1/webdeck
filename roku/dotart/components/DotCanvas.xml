@@ -7,6 +7,7 @@
     <script type="text/brightscript" uri="pkg:/source/art.brs" />
     <script type="text/brightscript" uri="pkg:/components/DotCanvas.brs" />
     <children>
+        <Poster uri="pkg:/images/grid.png" width="1920" height="1080" />
         <Group id="dots" />
         <Timer id="tick" duration="0.1" repeat="true" />
     </children>

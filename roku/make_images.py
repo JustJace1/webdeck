@@ -20,6 +20,12 @@ def heart(width, height, cell):
     return img
 
 
+grid = Image.new("RGB", (1920, 1080), "black")
+for y in range(36):
+    for x in range(64):
+        ImageDraw.Draw(grid).ellipse((x * 30 + 3, y * 30 + 3, x * 30 + 26, y * 30 + 26), fill=(28, 28, 28))
+grid.save(OUT / "grid.png")
+
 dot = Image.new("RGBA", (192, 192), (255, 255, 255, 0))
 ImageDraw.Draw(dot).ellipse((0, 0, 191, 191), fill=(255, 255, 255, 255))
 dot.resize((48, 48), Image.LANCZOS).save(OUT / "dot.png")

@@ -1,6 +1,6 @@
 # Dot Art for Roku
 
-Dot-matrix art on a 32×18 grid: clock, beating heart, waves, rain and an orbit.
+Dot-matrix art on a 64×36 grid: clock, beating heart, waves, rain and an orbit.
 It runs as a channel and as a screensaver. It is separate from webdeck.
 
 ## Install (sideload)
