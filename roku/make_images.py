@@ -20,15 +20,22 @@ def heart(width, height, cell):
     return img
 
 
+# Drawn 8x larger and scaled down so the edges are smooth. The dot PNG is the
+# exact on-screen size, so the Roku never has to resize it.
+big = Image.new("L", (192, 192), 0)
+ImageDraw.Draw(big).ellipse((16, 16, 175, 175), fill=255)
+mask = big.resize((24, 24), Image.LANCZOS)
+
+dot = Image.new("RGBA", (24, 24), (255, 255, 255, 0))
+dot.putalpha(mask)
+dot.save(OUT / "dot.png")
+
 grid = Image.new("RGB", (1920, 1080), "black")
 for y in range(36):
     for x in range(64):
-        ImageDraw.Draw(grid).ellipse((x * 30 + 3, y * 30 + 3, x * 30 + 26, y * 30 + 26), fill=(28, 28, 28))
+        grid.paste((28, 28, 28), (x * 30 + 3, y * 30 + 3), mask)
 grid.save(OUT / "grid.png")
 
-dot = Image.new("RGBA", (192, 192), (255, 255, 255, 0))
-ImageDraw.Draw(dot).ellipse((0, 0, 191, 191), fill=(255, 255, 255, 255))
-dot.resize((48, 48), Image.LANCZOS).save(OUT / "dot.png")
 heart(290, 218, 30).save(OUT / "icon_hd.png")
 heart(540, 405, 56).save(OUT / "icon_fhd.png")
 heart(1920, 1080, 60).save(OUT / "splash.png")
