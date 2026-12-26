@@ -1,0 +1,10 @@
+title=Dot Art
+screensaver_title=Dot Art
+major_version=1
+minor_version=0
+build_version=1
+ui_resolutions=fhd
+mm_icon_focus_hd=pkg:/images/icon_hd.png
+mm_icon_focus_fhd=pkg:/images/icon_fhd.png
+splash_screen_fhd=pkg:/images/splash.png
+splash_color=#000000

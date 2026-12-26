@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="DotCanvas" extends="Group">
+    <interface>
+        <field id="piece" type="integer" value="0" onChange="render" />
+        <field id="autoCycle" type="boolean" value="true" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/source/art.brs" />
+    <script type="text/brightscript" uri="pkg:/components/DotCanvas.brs" />
+    <children>
+        <Group id="dots" />
+        <Timer id="tick" duration="0.1" repeat="true" />
+    </children>
+</component>
