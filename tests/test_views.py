@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -259,6 +260,13 @@ class TestViewTiles(Base):
         first = len(self.fake.requests)
         self.rt.view_frame(0)
         self.assertEqual(len(self.fake.requests), first, "second call should be cached")
+
+    def test_obs_frame_is_fresh_on_the_next_one_second_poll(self):
+        self.rt.view_frame(0)
+        first = len(self.fake.requests)
+        time.sleep(1.0)
+        self.rt.view_frame(0)
+        self.assertGreater(len(self.fake.requests), first, "a slide would look stuck")
 
 
 class TestViewStatus(unittest.TestCase):
