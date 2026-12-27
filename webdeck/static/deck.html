@@ -166,7 +166,7 @@ function render() {
                - (stack.length ? 34 : 0);
   const byW = (availW - gap * (cols - 1)) / cols;
   const byH = (availH - gap * (rows - 1)) / rows;
-  const max = kiosk ? 260 : 136;
+  const max = kiosk ? 260 : 118;
   const px = Math.max(26, Math.min(max, Math.floor(Math.min(byW, byH))));
 
   deck.style.setProperty('--key', px + 'px');
@@ -215,8 +215,10 @@ function keyEl(k, i) {
   if (camNo) {
     // camera number, visible in kiosk mode too — it's how you tell the keys apart
     inner.push(`<div class="badge cam">CAM ${esc(camNo)}</div>`);
-  } else if (!kiosk && k.kind === 'plugin') {
-    const badge = k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.');
+  } else if (!kiosk) {
+    const badge = k.kind === 'plugin'
+      ? (k.plugin || (k.action || 'plugin').split('.').slice(0, 2).join('.'))
+      : k.kind === 'folder' ? 'folder' : k.kind === 'multi' ? 'multi' : 'builtin';
     inner.push(`<div class="badge">${esc(badge)}</div>`);
   }
   el.innerHTML = inner.join('');
