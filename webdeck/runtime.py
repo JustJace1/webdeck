@@ -502,7 +502,9 @@ class Runtime:
 
         cache_key = (int(index), int(width), pane)
         cached = self._view_cache.get(cache_key)
-        fresh_for = 0.6 if tile.get("kind") == "program" else 1.5
+        # OBS pictures (program, a slides source) must be new on each 1 s poll;
+        # a camera's own web server is slower, so it gets asked less often
+        fresh_for = 1.5 if tile.get("kind") == "ptz" else 0.6
         if cached and time.time() - cached[0] < fresh_for:
             return cached[1]
 
