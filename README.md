@@ -501,6 +501,10 @@ browser ──HTTP──▶ webdeck HTTP  (picker, deck, configurator, /api, /pi
 client also being the OBS transport), `webdeck/plugins.py` is the plugin host,
 `webdeck/importer.py` the profile importer.
 
+## Also in this repo
+
+[`linuxdrive/`](linuxdrive/README.md) is a separate Windows app that reads ext2/3/4 drives.
+
 ## Limits
 
 * Keys only — no dials/touch-strip UI, so `Stream Deck +` plugins only get their

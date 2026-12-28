@@ -1,0 +1,86 @@
+name: linuxdrive
+
+on:
+  push:
+    paths: ["linuxdrive/**", "tests/test_linuxdrive.py", ".github/workflows/linuxdrive.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  disk:
+    name: make a Linux disk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -m unittest tests.test_linuxdrive -v
+      - name: ext4 in GPT in a VHD
+        run: |
+          sudo apt-get install -y qemu-utils
+          python3 - <<'PY'
+          import os
+          from tests import test_linuxdrive as t
+          os.mkdir("tree")
+          t.make_tree("tree")
+          t.make_image("fs.img", "tree", [])
+          t.gpt_disk("disk.img", "fs.img")
+          PY
+          qemu-img convert -f raw -O vpc -o subformat=fixed,force_size=on disk.img linux.vhd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-disk
+          path: linux.vhd
+          retention-days: 1
+
+  windows:
+    name: read it on Windows, build the exe
+    needs: disk
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-disk
+      - name: attach the disk and read it raw
+        env:
+          LINUXDRIVE_TEST_DISK: "1"
+          PYTHONIOENCODING: utf-8
+        run: |
+          fsutil sparse setflag linux.vhd 0
+          Mount-DiskImage -ImagePath "$PWD\linux.vhd" -StorageType VHD -NoDriveLetter
+          python -m unittest tests.test_linuxdrive -v
+          if ($LASTEXITCODE) { exit 1 }
+      - name: build
+        run: |
+          pip install pyinstaller==6.*
+          pyinstaller --onefile --windowed --uac-admin --name LinuxDriveReader --paths . linuxdrive/LinuxDriveReader.pyw
+      - name: the exe opens its window
+        run: |
+          Start-Process dist\LinuxDriveReader.exe
+          $title = $null
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            $title = (Get-Process LinuxDriveReader -ErrorAction SilentlyContinue).MainWindowTitle | Where-Object { $_ }
+            if ($title) { break }
+          }
+          "window: $title"
+          Start-Sleep 5
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\screenshot.png")
+          if ($title -ne "Linux Drive Reader") { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LinuxDriveReader
+          path: dist/LinuxDriveReader.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshot
+          path: screenshot.png
+          retention-days: 7
