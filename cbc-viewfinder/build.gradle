@@ -1,0 +1,78 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.152'
+}
+
+version = '1.0.0'
+group = 'cbcviewfinder'
+base { archivesName = 'cbc-viewfinder-mc1.21.1' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+sourceSets {
+    // In-game tests; never packed into the released jar.
+    gametest {
+        compileClasspath += main.output
+        runtimeClasspath += main.output
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+dependencies {
+    // Modrinth version ids; the readable version is in the comment.
+    implementation 'maven.modrinth:create:UjX6dr61'             // 6.0.10
+    implementation 'maven.modrinth:create-big-cannons:bOiDu0LS' // 5.11.7
+    implementation 'maven.modrinth:rpl:hZ6B2Z0x'                // 2.1.2
+    implementation 'maven.modrinth:vista_tv:L57XaUAG'           // 7.2.1
+    implementation 'maven.modrinth:moonlight:gBioZPTS'          // 3.9.14
+}
+
+configurations {
+    gametestImplementation.extendsFrom implementation
+    gametestRuntimeOnly.extendsFrom runtimeOnly
+}
+
+// The tests touch classes from the libraries nested inside Create's jar.
+def createLibs = tasks.register('createLibs', Sync) {
+    from {
+        configurations.compileClasspath.filter { it.name.startsWith('create-UjX6dr61') }.collect { zipTree(it) }
+    }
+    include 'META-INF/jarjar/*.jar'
+    into layout.buildDirectory.dir('createLibs')
+}
+dependencies {
+    gametestCompileOnly fileTree(layout.buildDirectory.dir('createLibs/META-INF/jarjar')) { builtBy createLibs }
+}
+
+neoForge {
+    version = '21.1.269'
+    addModdingDependenciesTo sourceSets.gametest
+
+    mods {
+        cbcviewfinder {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gametest
+        }
+    }
+
+    runs {
+        client { client() }
+        // Drives a real client through assembling a cannon and looking through its viewfinder.
+        clientCheck {
+            client()
+            systemProperty 'cbcviewfinder.clientCheck', 'true'
+        }
+        gameTestServer {
+            type = 'gameTestServer'
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'cbcviewfinder'
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

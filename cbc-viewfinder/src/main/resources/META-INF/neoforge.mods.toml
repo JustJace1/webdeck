@@ -1,0 +1,35 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "cbcviewfinder"
+version = "1.0.0"
+displayName = "CBC Viewfinder"
+description = "Lets Create Big Cannons cannons carry a Vista viewfinder that follows the barrel."
+
+[[mixins]]
+config = "cbcviewfinder.mixins.json"
+
+[[dependencies.cbcviewfinder]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+
+[[dependencies.cbcviewfinder]]
+modId = "create"
+type = "required"
+versionRange = "[6.0.7,6.1.0)"
+ordering = "AFTER"
+
+[[dependencies.cbcviewfinder]]
+modId = "createbigcannons"
+type = "required"
+versionRange = "[5.11.7,)"
+ordering = "AFTER"
+
+[[dependencies.cbcviewfinder]]
+modId = "vista"
+type = "required"
+versionRange = "[1.21.1-7.2.1,)"
+ordering = "AFTER"

@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "cbcviewfinder.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "CannonAssemblyMixin",
+    "MountedCannonMixin"
+  ],
+  "client": [
+    "BlockEntityRenderHelperMixin",
+    "ViewFinderControllerMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

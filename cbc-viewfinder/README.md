@@ -1,0 +1,20 @@
+# CBC Viewfinder
+
+A small add-on that lets [Create Big Cannons](https://modrinth.com/mod/create-big-cannons) cannons carry a
+[Vista](https://modrinth.com/mod/vista_tv) viewfinder. Minecraft 1.21.1, NeoForge. Install it on both client and server.
+
+It adds no blocks:
+
+1. Build the cannon on its mount and put a normal viewfinder on top of the cannon. The sides, the underside and the
+   mount itself also work.
+2. Assemble the cannon. The viewfinder aims down the barrel, locks, and turns with the cannon.
+3. Right-click it to look through it, or link it to a TV with a hollow cassette before assembling.
+
+To keep your own aim instead, lock the viewfinder before assembling.
+
+Tested with Create 6.0.10, Create Big Cannons 5.11.7, Vista 7.2.1 and Moonlight 3.9.14.
+
+## Building
+
+`./gradlew build` puts the jar in `build/libs`. `./gradlew runGameTestServer` runs the in-game tests, and
+`./gradlew runClientCheck` looks through a viewfinder in a real client.
