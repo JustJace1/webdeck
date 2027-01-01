@@ -20,3 +20,8 @@ Tested with Create 6.0.10, Create Big Cannons 5.11.7, Vista 7.2.1 and Moonlight 
 
 `./gradlew build` puts the jar in `build/libs`. `./gradlew runGameTestServer` runs the in-game tests, and
 `./gradlew runClientCheck` looks through a viewfinder in a real client.
+
+## Resource pack
+
+`resourcepack/` puts a reticle in the centre of every Vista viewfinder and live TV picture, on a cannon or not. Zip its
+contents to use it, and turn the mod's own reticle off so you don't see two.

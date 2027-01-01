@@ -1,0 +1,7 @@
+{
+  "targets": [ "swap" ],
+  "passes": [
+    { "name": "vista:posterize", "intarget": "minecraft:main", "outtarget": "swap" },
+    { "name": "cannonreticle:reticle", "intarget": "swap", "outtarget": "minecraft:main" }
+  ]
+}
