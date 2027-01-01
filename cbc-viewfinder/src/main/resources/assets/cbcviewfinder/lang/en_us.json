@@ -1,0 +1,7 @@
+{
+  "cbcviewfinder.configuration.title": "CBC Viewfinder",
+  "cbcviewfinder.configuration.section.cbcviewfinder.client.toml": "Client settings",
+  "cbcviewfinder.configuration.section.cbcviewfinder.client.toml.title": "CBC Viewfinder settings",
+  "cbcviewfinder.configuration.reticle": "Cannon reticle",
+  "cbcviewfinder.configuration.reticle.tooltip": "Show a reticle where the barrel points, in viewfinders on cannons and on TVs showing them."
+}

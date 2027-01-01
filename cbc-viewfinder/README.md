@@ -9,6 +9,8 @@ It adds no blocks:
    mount itself also work.
 2. Assemble the cannon. The viewfinder aims down the barrel, locks, and turns with the cannon.
 3. Right-click it to look through it, or link it to a TV with a hollow cassette before assembling. The TV picture follows the cannon as it turns.
+4. The red reticle marks the spot in line with the barrel. Shots still drop with distance, so aim higher for far targets.
+   Turn it off under Mods > CBC Viewfinder > Config.
 
 To keep your own aim instead, lock the viewfinder before assembling.
 

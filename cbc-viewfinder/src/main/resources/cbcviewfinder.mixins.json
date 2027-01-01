@@ -10,7 +10,9 @@
   "client": [
     "BlockEntityRenderHelperMixin",
     "ViewFinderControllerMixin",
-    "VistaLevelRendererMixin"
+    "VistaLevelRendererMixin",
+    "ViewFinderHudMixin",
+    "LiveFeedTextureMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

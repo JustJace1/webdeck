@@ -116,7 +116,18 @@ public class ClientCheck {
             case 8 -> { shot(mc, "6-tv-east"); server(mc, sl -> aim(sl, 90, 0)); next(100); }
             case 9 -> { shot(mc, "7-tv-south"); server(mc, sl -> sl.setBlockAndUpdate(MOUNT.west(), Blocks.AIR.defaultBlockState())); next(60); }
             case 10 -> { server(mc, sl -> sl.setBlockAndUpdate(MOUNT.west(), Blocks.REDSTONE_BLOCK.defaultBlockState())); next(100); }
-            case 11 -> { shot(mc, "8-tv-reassembled"); next(5); }
+            case 11 -> {
+                shot(mc, "8-tv-reassembled");
+                // A close wall with gold exactly in line with the barrel, which is a block lower than the viewfinder.
+                server(mc, sl -> {
+                    for (BlockPos p : BlockPos.betweenClosed(-3, -60, 9, 3, -52, 9)) sl.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
+                    sl.setBlockAndUpdate(new BlockPos(0, -56, 9), Blocks.GOLD_BLOCK.defaultBlockState());
+                    aim(sl, 90, 0);
+                });
+                next(60);
+            }
+            case 12 -> { shot(mc, "9-tv-reticle"); cannon(mc).handlePlayerInteraction(mc.player, LOCAL, Direction.UP, InteractionHand.MAIN_HAND); next(30); }
+            case 13 -> { shot(mc, "10-view-reticle"); ViewFinderController.stopControlling(); next(5); }
             default -> { LOG.info("CLIENTCHECK PASS"); mc.stop(); }
         }
     }
