@@ -39,7 +39,7 @@ public abstract class CannonAssemblyMixin extends AbstractMountedCannonContrapti
                 BlockPos sidePos = cannonPos.relative(side);
                 if (!CbcViewfinder.ridesCannon(level, sidePos, cannon)) continue;
                 this.addBlock(level, sidePos, this.capture(level, sidePos));
-                this.cbcviewfinder$aimAlongBarrel(sidePos.subtract(this.anchor));
+                this.cbcviewfinder$settleAim(sidePos.subtract(this.anchor));
                 found = true;
             }
         }
@@ -47,16 +47,22 @@ public abstract class CannonAssemblyMixin extends AbstractMountedCannonContrapti
         if (found) this.startMoving(level);
     }
 
-    /** Points an unlocked viewfinder down the barrel and locks it. A locked one keeps the aim its owner chose. */
+    /** Locks the viewfinder so it turns with the cannon. One nobody has turned or locked is pointed down the barrel. */
     @Unique
-    private void cbcviewfinder$aimAlongBarrel(BlockPos local) {
+    private void cbcviewfinder$settleAim(BlockPos local) {
         CompoundTag saved = this.blocks.get(local).nbt();
-        if (saved == null || saved.getBoolean("locked") || this.initialOrientation.getAxis().isVertical()) return;
+        if (saved == null) return;
         BlockState state = this.blocks.get(local).state();
-        Quaternionf aim = EntityAngles.fromDirection(this.initialOrientation).toQuaternion();
-        ViewFinderBlockEntity.saveAimInNBT(saved, state, aim, saved.getInt("zoom"), true);
-        // Clients are sent this copy instead of the saved one.
-        CompoundTag synced = this.updateTags.get(local);
-        if (synced != null) ViewFinderBlockEntity.saveAimInNBT(synced, state, aim, saved.getInt("zoom"), true);
+        boolean alongBarrel = !saved.getBoolean("locked") && CbcViewfinder.neverTurned(saved) && !this.initialOrientation.getAxis().isVertical();
+        // Clients are sent the second copy instead of the saved one.
+        for (CompoundTag tag : new CompoundTag[] {saved, this.updateTags.get(local)}) {
+            if (tag == null) continue;
+            tag.putBoolean("locked", true);
+            // Only the first assembly may re-aim it; from then on even the original direction is the player's choice.
+            tag.getCompound("NeoForgeData").remove(CbcViewfinder.PLACED_AIM);
+            if (!alongBarrel) continue;
+            Quaternionf aim = EntityAngles.fromDirection(this.initialOrientation).toQuaternion();
+            ViewFinderBlockEntity.saveAimInNBT(tag, state, aim, saved.getInt("zoom"), true);
+        }
     }
 }

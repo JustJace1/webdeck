@@ -33,6 +33,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 import rbasamoyai.createbigcannons.cannon_control.cannon_mount.CannonMountBlockEntity;
@@ -127,7 +128,20 @@ public class ClientCheck {
                 next(60);
             }
             case 12 -> { shot(mc, "9-tv-reticle"); cannon(mc).handlePlayerInteraction(mc.player, LOCAL, Direction.UP, InteractionHand.MAIN_HAND); next(30); }
-            case 13 -> { shot(mc, "10-view-reticle"); ViewFinderController.stopControlling(); next(5); }
+            case 13 -> { shot(mc, "10-view-reticle"); ViewFinderController.stopControlling(); server(mc, sl -> sl.setBlockAndUpdate(MOUNT.west(), Blocks.AIR.defaultBlockState())); next(30); }
+            case 14 -> {
+                // Turn the viewfinder to the blue tower in the south, unlocked, and assemble the cannon facing east.
+                server(mc, sl -> {
+                    for (BlockPos p : BlockPos.betweenClosed(-3, -60, 9, 3, -52, 9)) sl.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+                    ViewFinderBlockEntity vf = (ViewFinderBlockEntity) sl.getBlockEntity(MOUNT.above(3));
+                    vf.setTrustedInternalAttributes(new Quaternionf(), 1, false);
+                    vf.setChanged();
+                    sl.setBlockAndUpdate(MOUNT.west(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+                });
+                next(80);
+            }
+            case 15 -> { shot(mc, "11-tv-own-aim"); server(mc, sl -> aim(sl, 90, 0)); next(60); }
+            case 16 -> { shot(mc, "12-tv-own-aim-turned"); next(5); }
             default -> { LOG.info("CLIENTCHECK PASS"); mc.stop(); }
         }
     }

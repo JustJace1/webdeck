@@ -16,6 +16,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -48,6 +51,13 @@ public class ViewfinderTests {
         level.setBlockAndUpdate(mount, mountState(muzzle));
         bigCannon(level, mount.above(2), muzzle);
         level.setBlockAndUpdate(mount.above(3), VistaMod.VIEWFINDER.get().defaultBlockState());
+        placedBy(level, mount.above(3), level.players().get(0));
+    }
+
+    /** Block placement as done by a player, which also gives the viewfinder its first direction. */
+    private static void placedBy(ServerLevel level, BlockPos pos, LivingEntity placer) {
+        BlockState state = level.getBlockState(pos);
+        state.getBlock().setPlacedBy(level, pos, state, placer, ItemStack.EMPTY);
     }
 
     private static void placeBigCannon(GameTestHelper h, Direction muzzle) {
@@ -79,6 +89,7 @@ public class ViewfinderTests {
     private static void placeFinder(GameTestHelper h, BlockPos pos, Direction facing) {
         Block finder = VistaMod.VIEWFINDER.get();
         h.setBlock(pos, finder.defaultBlockState().setValue(ViewFinderBlock.FACING, facing));
+        placedBy(h.getLevel(), h.absolutePos(pos), h.makeMockPlayer(GameType.CREATIVE));
     }
 
     private static void power(GameTestHelper h, Direction muzzle, boolean on) {
@@ -167,19 +178,25 @@ public class ViewfinderTests {
     @GameTest(template = "empty") public static void west(GameTestHelper h) { rideTurnAndReturn(h, Direction.WEST, ON_CANNON); }
     @GameTest(template = "empty") public static void onTheMount(GameTestHelper h) { rideTurnAndReturn(h, Direction.EAST, MOUNT.above()); }
 
-    @GameTest(template = "empty")
-    public static void lockedAimIsKept(GameTestHelper h) {
+    @GameTest(template = "empty") public static void lockedAimIsKept(GameTestHelper h) { ownAimIsKept(h, true); }
+    @GameTest(template = "empty") public static void turnedAimIsKept(GameTestHelper h) { ownAimIsKept(h, false); }
+
+    private static void ownAimIsKept(GameTestHelper h, boolean locked) {
         placeMount(h, Direction.EAST);
         placeBigCannon(h, Direction.EAST);
         placeFinder(h, ON_CANNON, Direction.UP);
         ViewFinderBlockEntity vf = (ViewFinderBlockEntity) h.getBlockEntity(ON_CANNON);
-        vf.setTrustedInternalAttributes(new Quaternionf(), 3, true); // looks south
+        // 30 degrees off south, and 20 down
+        Quaternionf own = new Quaternionf().rotateY((float) Math.toRadians(30)).rotateX((float) Math.toRadians(20));
+        vf.setTrustedInternalAttributes(own, 3, locked);
+        Vec3 want = new Vec3(own.transform(new Vector3f(0, 0, 1)));
         h.startSequence()
             .thenExecuteAfter(2, () -> power(h, Direction.EAST, true))
             .thenExecuteAfter(5, () -> {
                 PitchOrientedContraptionEntity e = cannon(h);
                 StructureBlockInfo info = e.getContraption().getBlocks().get(BlockPos.ZERO.above());
-                near(h, look(h, e, info.pos(), info.nbt(), info.state()), new Vec3(0, 0, 1), "locked aim");
+                near(h, look(h, e, info.pos(), info.nbt(), info.state()), want, "own aim");
+                h.assertTrue(info.nbt().getBoolean("locked"), "viewfinder not locked to the cannon");
             })
             .thenSucceed();
     }
