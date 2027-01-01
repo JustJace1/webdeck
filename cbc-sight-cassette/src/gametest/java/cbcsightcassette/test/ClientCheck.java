@@ -4,6 +4,7 @@ import cbcsightcassette.CbcSightCassette;
 import cbcsightcassette.SightLocation;
 import cbcsightcassette.client.SightCamera;
 import com.lememz.cbcoptics.attachment.CameraState;
+import com.lememz.cbcoptics.block.SightBlock;
 import com.lememz.cbcoptics.init.CBCOpticsAttachments;
 import com.mojang.logging.LogUtils;
 import java.util.Optional;
@@ -120,9 +121,52 @@ public class ClientCheck {
                 mc.player.setData(CBCOpticsAttachments.CAMERA_STATE, Optional.of(new CameraState(cannon(mc), LOCAL)));
                 next(20);
             }
-            case 8 -> { shot(mc, "5-optics-own-view"); mc.player.setData(CBCOpticsAttachments.CAMERA_STATE, Optional.empty()); next(5); }
+            case 8 -> { shot(mc, "5-optics-own-view"); mc.player.setData(CBCOpticsAttachments.CAMERA_STATE, Optional.empty()); server(mc, ClientCheck::buildAll); next(20); }
+            case 9 -> { server(mc, sl -> eachCannon((pos, muzzle, looking) -> sl.setBlockAndUpdate(pos.relative(muzzle.getOpposite()), Blocks.REDSTONE_BLOCK.defaultBlockState()))); next(40); }
+            case 10 -> {
+                server(mc, sl -> eachCannon((pos, muzzle, looking) -> {
+                    CannonMountBlockEntity mount = (CannonMountBlockEntity) sl.getBlockEntity(pos);
+                    mount.setYaw(muzzle.toYRot() + 35);
+                    mount.setPitch(20);
+                    mount.sendData();
+                }));
+                next(40);
+            }
+            case 11 -> {
+                int[] wrong = new int[1];
+                eachCannon((pos, muzzle, looking) -> {
+                    PitchOrientedContraptionEntity cannon = ((CannonMountBlockEntity) mc.level.getBlockEntity(pos)).getContraption();
+                    check(cannon != null, "no cannon facing " + muzzle);
+                    SightCamera camera = SightCamera.find(SightLocation.of(cannon));
+                    Vector3f rot = new CameraState(cannon, LOCAL).calculateRotation();
+                    Vector3f want = Vec3.directionFromRotation(rot.x, rot.y).toVector3f();
+                    Vector3f wantUp = Vec3.directionFromRotation(rot.x - 90, rot.y).toVector3f();
+                    Vector3f up = camera.getWorldOrientation(1).transform(new Vector3f(0, 1, 0));
+                    float off = (float) Math.toDegrees(camera.getGlobalFacing(1).angle(want)), roll = (float) Math.toDegrees(up.angle(wantUp));
+                    LOG.info("CLIENTCHECK cannon {} sight {}: off by {} degrees, tilted {}", muzzle, looking, off, roll);
+                    if (off > 0.5 || roll > 0.5) wrong[0]++;
+                });
+                check(wrong[0] == 0, wrong[0] + " sights are rotated");
+                next(5);
+            }
             default -> { LOG.info("CLIENTCHECK PASS"); mc.stop(); }
         }
+    }
+
+    private interface CannonTask { void run(BlockPos mount, Direction muzzle, Direction looking); }
+
+    /** Every way a cannon and the sight on top of it can face. */
+    private static void eachCannon(CannonTask task) {
+        for (Direction muzzle : Direction.Plane.HORIZONTAL) for (Direction looking : Direction.Plane.HORIZONTAL)
+            task.run(new BlockPos(-30 + 12 * muzzle.get2DDataValue(), -58, -30 - 12 * looking.get2DDataValue()), muzzle, looking);
+    }
+
+    private static void buildAll(ServerLevel sl) {
+        eachCannon((pos, muzzle, looking) -> {
+            SightCassetteTests.mount(sl, pos, muzzle);
+            SightCassetteTests.bigCannon(sl, pos.above(2), muzzle);
+            sl.setBlockAndUpdate(pos.above(3), SightCassetteTests.sight(false).setValue(SightBlock.LOOKING, looking));
+        });
     }
 
     private static void tower(ServerLevel sl, BlockPos pos, Block block) {

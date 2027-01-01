@@ -3,6 +3,7 @@ package cbcsightcassette.client;
 import cbcsightcassette.CbcSightCassette;
 import cbcsightcassette.SightLocation;
 import com.lememz.cbcoptics.block.SightBlock;
+import com.lememz.cbcoptics.compat.SableCompat;
 import com.lememz.cbcoptics.init.CBCOpticsBlocks;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,10 +15,16 @@ import net.mehvahdjukaar.vista.integration.create.ContraptionReferenceFrame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import rbasamoyai.createbigcannons.cannon_control.contraption.AbstractMountedCannonContraption;
 import rbasamoyai.createbigcannons.cannon_control.contraption.PitchOrientedContraptionEntity;
 
 /** A Vista viewfinder that isn't a block: it looks out of a CBC Optics sight, so Vista can film from there. */
@@ -25,7 +32,8 @@ public class SightCamera extends ViewFinderBlockEntity {
     private static final Map<SightLocation, SightCamera> CAMERAS = new HashMap<>();
 
     private final UUID feedId;
-    private Entity cannon;
+    private PitchOrientedContraptionEntity cannon;
+    private Direction looking = Direction.NORTH;
     private Vec3 eye = Vec3.ZERO;
 
     private SightCamera(SightLocation location, ClientLevel level) {
@@ -54,12 +62,12 @@ public class SightCamera extends ViewFinderBlockEntity {
         cannon = null;
         for (Entity entity : level.entitiesForRendering()) {
             if (!location.matches(entity)) continue;
-            StructureBlockInfo sight = SightLocation.sightOn((PitchOrientedContraptionEntity) entity);
+            PitchOrientedContraptionEntity found = (PitchOrientedContraptionEntity) entity;
+            StructureBlockInfo sight = SightLocation.sightOn(found);
             if (sight == null) return false;
-            cannon = entity;
+            cannon = found;
             setReferenceFrame(new ContraptionReferenceFrame(entity, sight.pos()));
-            setLocalOrientation(EntityAngles.fromDirection(sight.state().getValue(SightBlock.LOOKING)).toQuaternion());
-            snapToWantedRotationInstantly();
+            looking = sight.state().getValue(SightBlock.LOOKING);
             // The same spots CBC Optics looks from.
             eye = sight.state().is(CBCOpticsBlocks.AUTOCANNON_SIGHT)
                 ? Vec3.atLowerCornerOf(sight.state().getValue(SightBlock.FACING).getNormal()).scale(0.3) : Vec3.ZERO;
@@ -70,6 +78,20 @@ public class SightCamera extends ViewFinderBlockEntity {
 
     @Override
     public UUID getBroadcastUUID() { return feedId; }
+
+    /** Worked out like CBC Optics does, which keeps the picture level even when the sight looks sideways off a raised cannon. */
+    @Override
+    public Quaternionf getWorldOrientation(float partialTicks) {
+        if (cannon == null || !(cannon.getContraption() instanceof AbstractMountedCannonContraption contraption)) return new Quaternionf();
+        Direction rest = contraption.initialOrientation();
+        Vector3f barrel = cannon.applyRotation(Vec3.atLowerCornerOf(rest.getNormal()), partialTicks).toVector3f();
+        Vector3f view = new Quaternionf().rotateTo(rest.step(), barrel).transform(looking.step());
+        float yaw = (float) Math.toDegrees(Math.atan2(-view.x, view.z));
+        float pitch = (float) -Math.toDegrees(Math.asin(Mth.clamp(view.y, -1, 1)));
+        Quaternionf level = EntityAngles.of(pitch, yaw).toQuaternion();
+        // Cannons on Sable's moving structures turn with the structure.
+        return ModList.get().isLoaded(SableCompat.SABLE_ID) ? SableCompat.getCannonOrientation(cannon).mul(level) : level;
+    }
 
     @Override
     public Vec3 getCameraEyePos(float partialTicks) { return getReferenceFrame().position(eye, partialTicks); }

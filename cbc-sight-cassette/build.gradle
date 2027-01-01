@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.152'
 }
 
-version = '1.0.0'
+version = '1.0.1'
 group = 'cbcsightcassette'
 base { archivesName = 'cbc-sight-cassette-mc1.21.1' }
 

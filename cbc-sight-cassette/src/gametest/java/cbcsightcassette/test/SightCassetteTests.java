@@ -43,18 +43,22 @@ public class SightCassetteTests {
     private static final BlockPos MOUNT = new BlockPos(5, 1, 5);
     private static final Direction MUZZLE = Direction.EAST;
 
-    static void mount(ServerLevel level, BlockPos mount) {
+    static void mount(ServerLevel level, BlockPos mount) { mount(level, mount, MUZZLE); }
+
+    static void mount(ServerLevel level, BlockPos mount, Direction muzzle) {
         level.setBlockAndUpdate(mount, CBCBlocks.CANNON_MOUNT.getDefaultState()
-            .setValue(CannonMountBlock.HORIZONTAL_FACING, MUZZLE).setValue(CannonMountBlock.VERTICAL_DIRECTION, Direction.DOWN));
+            .setValue(CannonMountBlock.HORIZONTAL_FACING, muzzle).setValue(CannonMountBlock.VERTICAL_DIRECTION, Direction.DOWN));
     }
 
-    static void bigCannon(ServerLevel level, BlockPos center) {
-        BlockState barrel = CBCBlocks.CAST_IRON_CANNON_BARREL.getDefaultState().setValue(BlockStateProperties.FACING, MUZZLE);
-        BlockState chamber = CBCBlocks.CAST_IRON_CANNON_CHAMBER.getDefaultState().setValue(BlockStateProperties.FACING, MUZZLE);
-        BlockState end = CBCBlocks.CAST_IRON_CANNON_END.getDefaultState().setValue(BlockStateProperties.FACING, MUZZLE.getOpposite());
+    static void bigCannon(ServerLevel level, BlockPos center) { bigCannon(level, center, MUZZLE); }
+
+    static void bigCannon(ServerLevel level, BlockPos center, Direction muzzle) {
+        BlockState barrel = CBCBlocks.CAST_IRON_CANNON_BARREL.getDefaultState().setValue(BlockStateProperties.FACING, muzzle);
+        BlockState chamber = CBCBlocks.CAST_IRON_CANNON_CHAMBER.getDefaultState().setValue(BlockStateProperties.FACING, muzzle);
+        BlockState end = CBCBlocks.CAST_IRON_CANNON_END.getDefaultState().setValue(BlockStateProperties.FACING, muzzle.getOpposite());
         BlockState[] parts = {end, chamber, barrel, barrel};
         for (int i = 0; i < parts.length; i++) {
-            BlockPos pos = center.relative(MUZZLE, i - 1);
+            BlockPos pos = center.relative(muzzle, i - 1);
             level.setBlockAndUpdate(pos, parts[i]);
             BigCannonBlock.onPlace(level, pos);
         }
