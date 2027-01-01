@@ -2,7 +2,11 @@ package cbcviewfinder.test;
 
 import com.mojang.logging.LogUtils;
 import java.util.function.Consumer;
+import net.mehvahdjukaar.vista.VistaMod;
 import net.mehvahdjukaar.vista.client.ViewFinderController;
+import net.mehvahdjukaar.vista.common.tv.PowerState;
+import net.mehvahdjukaar.vista.common.tv.TVBlock;
+import net.mehvahdjukaar.vista.common.tv.TVBlockEntity;
 import net.mehvahdjukaar.vista.common.view_finder.ViewFinderBlockEntity;
 import net.mehvahdjukaar.vista.integration.create.ContraptionReferenceFrame;
 import net.minecraft.client.Minecraft;
@@ -15,11 +19,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.phys.Vec3;
@@ -76,6 +82,8 @@ public class ClientCheck {
                     p.teleportTo(sl, 5, -55, 6, 140, 20);
                     ViewfinderTests.buildAt(sl, MOUNT, Direction.EAST);
                     for (int i = 0; i < 5; i++) sl.setBlockAndUpdate(new BlockPos(20, -60 + i, 0), Blocks.RED_WOOL.defaultBlockState());
+                    for (int i = 0; i < 5; i++) sl.setBlockAndUpdate(new BlockPos(0, -60 + i, 20), Blocks.BLUE_WOOL.defaultBlockState());
+                    placeTv(sl);
                 });
                 next(60);
             }
@@ -100,9 +108,31 @@ public class ClientCheck {
                 next(40);
             }
             case 6 -> { shot(mc, "4-view-turned"); viewFollows(mc); near(finder(mc).getGlobalFacing(1), cannon(mc), "aim after viewing"); ViewFinderController.stopControlling(); next(20); }
-            case 7 -> { shot(mc, "5-after-viewing"); next(5); }
+            case 7 -> {
+                shot(mc, "5-after-viewing");
+                server(mc, sl -> { aim(sl, 0, 0); sl.players().get(0).teleportTo(sl, 0.5, -60, -9.8, 180, 0); });
+                next(100);
+            }
+            case 8 -> { shot(mc, "6-tv-east"); server(mc, sl -> aim(sl, 90, 0)); next(100); }
+            case 9 -> { shot(mc, "7-tv-south"); server(mc, sl -> sl.setBlockAndUpdate(MOUNT.west(), Blocks.AIR.defaultBlockState())); next(60); }
+            case 10 -> { server(mc, sl -> sl.setBlockAndUpdate(MOUNT.west(), Blocks.REDSTONE_BLOCK.defaultBlockState())); next(100); }
+            case 11 -> { shot(mc, "8-tv-reassembled"); next(5); }
             default -> { LOG.info("CLIENTCHECK PASS"); mc.stop(); }
         }
+    }
+
+    /** A powered TV holding a cassette linked to the viewfinder before the cannon is assembled. */
+    private static void placeTv(ServerLevel sl) {
+        BlockPos tv = new BlockPos(0, -59, -12);
+        sl.setBlockAndUpdate(tv.below(), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        sl.setBlockAndUpdate(tv, VistaMod.TV.get().defaultBlockState()
+            .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH).setValue(TVBlock.POWER_STATE, PowerState.direct(true)));
+        ItemStack cassette = new ItemStack(VistaMod.HOLLOW_CASSETTE.get());
+        cassette.set(VistaMod.LINKED_FEED_COMPONENT.get(), ((ViewFinderBlockEntity) sl.getBlockEntity(MOUNT.above(3))).getBroadcastUUID());
+        TVBlockEntity be = (TVBlockEntity) sl.getBlockEntity(tv);
+        be.setItem(0, cassette);
+        be.setChanged();
+        sl.sendBlockUpdated(tv, be.getBlockState(), be.getBlockState(), 3);
     }
 
     private static void aim(ServerLevel sl, float yaw, float pitch) {

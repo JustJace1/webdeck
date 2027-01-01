@@ -9,7 +9,8 @@
   ],
   "client": [
     "BlockEntityRenderHelperMixin",
-    "ViewFinderControllerMixin"
+    "ViewFinderControllerMixin",
+    "VistaLevelRendererMixin"
   ],
   "injectors": { "defaultRequire": 1 }
 }

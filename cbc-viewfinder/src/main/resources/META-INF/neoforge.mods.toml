@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "cbcviewfinder"
-version = "1.0.0"
+version="1.0.1"
 displayName = "CBC Viewfinder"
 description = "Lets Create Big Cannons cannons carry a Vista viewfinder that follows the barrel."
 

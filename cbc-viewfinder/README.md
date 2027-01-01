@@ -8,7 +8,7 @@ It adds no blocks:
 1. Build the cannon on its mount and put a normal viewfinder on top of the cannon. The sides, the underside and the
    mount itself also work.
 2. Assemble the cannon. The viewfinder aims down the barrel, locks, and turns with the cannon.
-3. Right-click it to look through it, or link it to a TV with a hollow cassette before assembling.
+3. Right-click it to look through it, or link it to a TV with a hollow cassette before assembling. The TV picture follows the cannon as it turns.
 
 To keep your own aim instead, lock the viewfinder before assembling.
 
