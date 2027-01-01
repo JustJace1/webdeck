@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "vista:cassette" },
+    { "item": "cbcoptics:sight_linker" }
+  ],
+  "result": { "id": "cbcsightcassette:sight_cassette", "count": 1 }
+}

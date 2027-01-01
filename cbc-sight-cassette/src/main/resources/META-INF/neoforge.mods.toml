@@ -1,0 +1,42 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "cbcsightcassette"
+version = "1.0.0"
+displayName = "CBC Sight Cassette"
+description = "A cassette that shows a CBC Optics cannon sight on a Vista TV."
+
+[[mixins]]
+config = "cbcsightcassette.mixins.json"
+
+[[dependencies.cbcsightcassette]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "AFTER"
+
+[[dependencies.cbcsightcassette]]
+modId = "create"
+type = "required"
+versionRange = "[6.0.7,6.1.0)"
+ordering = "AFTER"
+
+[[dependencies.cbcsightcassette]]
+modId = "createbigcannons"
+type = "required"
+versionRange = "[5.11.7,)"
+ordering = "AFTER"
+
+[[dependencies.cbcsightcassette]]
+modId = "cbcoptics"
+type = "required"
+versionRange = "[0.2.2,)"
+ordering = "AFTER"
+
+[[dependencies.cbcsightcassette]]
+modId = "vista"
+type = "required"
+versionRange = "[1.21.1-7.2.1,)"
+ordering = "AFTER"

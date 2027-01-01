@@ -1,0 +1,8 @@
+{
+  "item.cbcsightcassette.sight_cassette": "Sight Cassette",
+  "message.cbcsightcassette.linked": "Linked to the cannon's sight!",
+  "message.cbcsightcassette.no_sight": "This cannon has no sight on it",
+  "message.cbcsightcassette.not_assembled": "Assemble the cannon first, or click its mount",
+  "tooltip.cbcsightcassette.linked": "Cannon sight at %s, %s, %s",
+  "tooltip.cbcsightcassette.linked_carriage": "Cannon sight on a carriage"
+}
